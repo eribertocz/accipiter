@@ -24,30 +24,40 @@ pub(in crate::query) struct LookedUp {
 }
 
 /// What `started` can share, and its stored result if there is one. A plan that does not know the
-/// versions of its data shares nothing and is not looked up (REC-7.2, REC-9.5).
+/// versions of its data is not looked up, and is shared only with the requests of its
+/// idempotency key (REC-7.2, REC-9.5, REC-10.3a).
 pub(in crate::query) async fn look_up(
     components: &DataComponents,
     sharing: &Sharing,
     started: &Admitted,
 ) -> LookedUp {
-    let (Some(cache), PlanVersions::Known { relations }) = (sharing.cache(), &started.versions)
-    else {
+    let Some(cache) = sharing.cache() else {
         return LookedUp::default();
     };
     let facts = &started.plan.facts;
     let publication = &started.publication;
-    let versions = versions(publication, &facts.tables_read, relations.as_ref());
-    let shareable = Shareable {
+    let of = |key, versions| Shareable {
         key: ResultKey {
             partition: CachePartition {
                 dialect: facts.dialect.clone(),
                 engine_version: started.executor.engine_version().to_owned(),
             },
-            key: facts.cache_key.clone(),
+            key,
         },
         publication: publication.manifest_id().clone(),
         versions,
     };
+    let PlanVersions::Known { relations } = &started.versions else {
+        // Only the requests with its idempotency key share it, while it runs (REC-10.3a).
+        let keyed = started.question.shared_as();
+        let keyed = keyed.map(|name| format!("{name}{}", facts.cache_key));
+        return LookedUp {
+            shareable: keyed.map(|key| of(key, ReadVersions::default())),
+            stored: None,
+        };
+    };
+    let versions = versions(publication, &facts.tables_read, relations.as_ref());
+    let shareable = of(facts.cache_key.clone(), versions);
     let stored = if cache.is_on() {
         let timings = &started.received.timings;
         let _stage = timings.start(Stage::Cache, &components.clock);

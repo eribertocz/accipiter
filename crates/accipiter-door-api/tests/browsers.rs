@@ -7,6 +7,10 @@ mod common;
 use axum::http::StatusCode;
 use common::*;
 
+/// The headers that a page of an allowed origin reads (API-2.6).
+const EXPOSED: &str = "Accipiter-Request-Id, Content-Language, ETag, Accipiter-Total-Rows, \
+                       Accipiter-Total-Pages, Location, Preference-Applied";
+
 fn access_control_headers(reply: &Reply) -> Vec<String> {
     reply
         .headers
@@ -19,9 +23,9 @@ fn access_control_headers(reply: &Reply) -> Vec<String> {
 #[test]
 fn api_2_6_a_request_from_an_origin_not_allowed_has_no_cross_origin_headers() {
     let door = Harness::start(Mode::Direct);
-    let token = bearer(QUERY_TOKEN);
+    let token = bearer(ALL_TOKEN);
     let origin = ("origin", "https://evil.example");
-    let reply = door.get("/v1/jobs/abc", &[origin, ("authorization", &token)]);
+    let reply = door.get("/v1/exports/abc", &[origin, ("authorization", &token)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     assert_eq!(access_control_headers(&reply), Vec::<String>::new());
     let reply = door.get("/healthz", &[origin]);
@@ -60,13 +64,13 @@ fn api_2_6_a_preflight_from_an_allowed_origin_answers_204_without_a_token() {
     );
     assert_eq!(
         reply.header("access-control-allow-headers"),
-        Some("Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match")
+        Some(
+            "Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match, Idempotency-Key, \
+              Prefer"
+        )
     );
     assert_eq!(reply.header("access-control-max-age"), Some("600"));
-    assert_eq!(
-        reply.header("access-control-expose-headers"),
-        Some("Accipiter-Request-Id, Content-Language, ETag")
-    );
+    assert_eq!(reply.header("access-control-expose-headers"), Some(EXPOSED));
     assert!(reply.header("access-control-allow-credentials").is_none());
     assert!(reply.header("accipiter-request-id").is_some());
     assert_eq!(reply.body, b"");
@@ -101,10 +105,7 @@ fn api_2_6_every_response_to_an_allowed_origin_exposes_its_headers() {
             reply.header("access-control-allow-origin"),
             Some(ALLOWED_ORIGIN)
         );
-        assert_eq!(
-            reply.header("access-control-expose-headers"),
-            Some("Accipiter-Request-Id, Content-Language, ETag")
-        );
+        assert_eq!(reply.header("access-control-expose-headers"), Some(EXPOSED));
         assert!(reply.header("access-control-allow-credentials").is_none());
         assert!(reply.header("access-control-allow-methods").is_none());
     }

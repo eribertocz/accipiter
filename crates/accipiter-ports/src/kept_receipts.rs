@@ -43,6 +43,20 @@ pub trait KeptReceipts: Send + Sync {
         receipt: &'a SignedReceipt,
     ) -> PortFuture<'a, Result<(), StoreError>>;
 
+    /// Keeps `receipt` as [`Self::keep`], in the place of the one that an earlier run of the same
+    /// request kept: a job that was interrupted runs again under its identifier (JOB-1.2a,
+    /// JOB-2.3).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when it is not kept, and when the one there is of someone else.
+    fn keep_again<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>>;
+
     /// The receipt of the request `request_id` when `owner` made it; `None` when there is no
     /// such receipt or it belongs to someone else, which are indistinguishable (ERR-1.7).
     ///

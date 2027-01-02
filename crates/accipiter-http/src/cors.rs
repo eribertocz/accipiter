@@ -10,13 +10,15 @@ use axum::response::Response;
 use crate::settings::AllowedOrigins;
 
 /// The headers a preflight allows (API-2.6).
-const ALLOWED_HEADERS: &str = "Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match";
+const ALLOWED_HEADERS: &str = "Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match, \
+                               Idempotency-Key, Prefer";
 
 /// How long a browser may keep a preflight, in seconds (API-2.6).
 const MAX_AGE: &str = "600";
 
 /// The headers every response to an allowed origin exposes (API-2.6).
-const EXPOSED_HEADERS: &str = "Accipiter-Request-Id, Content-Language, ETag";
+const EXPOSED_HEADERS: &str = "Accipiter-Request-Id, Content-Language, ETag, Accipiter-Total-Rows, \
+                               Accipiter-Total-Pages, Location, Preference-Applied";
 
 /// The web origin of a request, against `allowed_origins`.
 #[derive(Clone, Debug, PartialEq, Eq)]

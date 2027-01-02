@@ -17,11 +17,14 @@
 
 mod cached;
 mod documents;
+mod freezing;
+mod jobs;
 mod local;
 mod observe;
 mod quota;
 mod replica;
 mod run;
+mod settings;
 mod stores;
 mod upstream;
 

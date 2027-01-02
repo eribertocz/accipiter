@@ -13,8 +13,8 @@ use std::time::Duration;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{
-    AdminReceived, CancelAnswer, RequestKind, RequestOutcome, RequestPlace, RequestState,
-    RequestStatus, ResultItem, STATUS_RETENTION,
+    AdminReceived, CancelAnswer, DEFAULT_STATUS_RETENTION, RequestKind, RequestOutcome,
+    RequestPlace, RequestState, RequestStatus, ResultItem,
 };
 use accipiter_ports::{CancelledBy, Identity, LimitRejection, Scope, Status, Subject};
 use query_support::{
@@ -275,7 +275,7 @@ fn api_6_4_the_status_is_kept_15_minutes_after_the_request_ends() {
     let (received, _) = harness.run(&query_body(""));
     let requested = received.request_id.to_string();
     harness.clock.advance(
-        STATUS_RETENTION
+        DEFAULT_STATUS_RETENTION
             .checked_sub(Duration::from_nanos(1))
             .unwrap(),
     );
@@ -283,4 +283,33 @@ fn api_6_4_the_status_is_kept_15_minutes_after_the_request_ends() {
     harness.clock.advance(Duration::from_nanos(1));
     let expired = status_of(&harness, &identity(), &requested).unwrap_err();
     assert_eq!(expired.code.as_str(), "ACC_REC_REQUEST_NOT_FOUND");
+}
+
+#[test]
+fn api_6_1_without_the_store_of_statuses_none_is_read_nor_cancelled() {
+    let harness = Harness::new();
+    harness.executor.set(query_support::Behavior::Gated(
+        vec![vec![1]],
+        vec![vec![2]],
+        None,
+    ));
+    let (received, caller) = (harness.receive(), identity());
+    let requested = received.request_id.to_string();
+    let body = query_support::request(&query_body(""));
+    let started = harness.path.query(&received, &caller, &body);
+    let stream = harness.runtime.block_on(started).unwrap();
+    let cancel = || {
+        let asked = cancelling(harness.receive().request_id, &requested);
+        let place = place(&harness);
+        let answer = harness.path.cancel_request(&asked, &caller, &place);
+        harness.runtime.block_on(answer).unwrap_err()
+    };
+    harness.statuses.unmarkable.store(true, Ordering::SeqCst);
+    assert_eq!(cancel().code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
+    harness.statuses.unreadable.store(true, Ordering::SeqCst);
+    assert_eq!(cancel().code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
+    let read = status_of(&harness, &caller, &requested).unwrap_err();
+    assert_eq!(read.code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
+    harness.executor.open_gate();
+    harness.runtime.block_on(query_support::drain(stream));
 }

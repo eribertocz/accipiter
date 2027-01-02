@@ -7,11 +7,18 @@ use accipiter_http::responses::{internal, problem_of};
 use axum::response::Response;
 use serde_json::{Map, Value};
 
-use crate::route::{Route, Version};
+use crate::route::{Method, Route, Version};
 
 /// Whether `route` is offered only by a version later than `running`.
 pub(crate) fn is_later(route: Route, running: Version) -> bool {
     route.since() > running
+}
+
+/// Whether `route` creates something whose result waits in the work place, which without `[jobs]`
+/// answers `ACC_JOB_NOT_ENABLED` (JOB-1.6).
+pub(crate) fn needs_jobs(route: Route) -> bool {
+    const CREATED: [&str; 4] = ["/v1/jobs", "/v1/exports", "/v1/pages", "/v1/batch"];
+    route.method() == Method::Post && CREATED.contains(&route.path().as_str())
 }
 
 /// The answer 501 of `route` with `ACC_NOT_YET_AVAILABLE`, with the members `operation` and
@@ -38,7 +45,7 @@ pub(crate) fn not_yet_available(route: Route, running: Version, request_id: Requ
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::route::{Method, PathTemplate};
+    use crate::route::PathTemplate;
     use accipiter_core::Scope;
     use axum::http::StatusCode;
 

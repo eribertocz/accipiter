@@ -129,10 +129,9 @@ fn respond(content: &Value) -> Response {
 async fn refuse(call: &SessionCall<'_>, rejection: &Rejection) -> Response {
     let request_id = call.received.request_id();
     let error = rejection.error(request_id);
-    let Ok(mut document) = error.document() else {
+    let Ok(document) = error.document() else {
         return internal();
     };
-    document.additional.extend(rejection.additional());
     call.path
         .record_session_rejected(call.received, Some(call.identity), &document)
         .await;

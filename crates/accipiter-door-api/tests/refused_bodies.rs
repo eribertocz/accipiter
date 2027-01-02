@@ -303,7 +303,7 @@ fn adm_10_3_a_client_that_still_sends_its_refused_body_does_not_delay_the_stop()
             let (components, _) = Data::new(clock);
             let path = Arc::new(QueryPath::new(path, components));
             let listen = "127.0.0.1:0".parse().unwrap();
-            let switch = DoorSwitch::On(settings(Mode::Upstream(None), listen));
+            let switch = DoorSwitch::On(Box::new(settings(Mode::Upstream(None), listen)));
             let door = start(switch, path).await.unwrap().unwrap();
             address.send(door.local_address().unwrap()).unwrap();
             let stop = async {

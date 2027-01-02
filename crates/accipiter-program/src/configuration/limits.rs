@@ -24,14 +24,22 @@ use super::key_path::KeyPath;
 use super::merged::Found;
 use super::problem::Problem;
 
-/// The lanes with worker processes of this version, in the order of LIM-2.1.
+/// The lanes an issuer may have, in the order of LIM-2.1.
 pub(super) const LANES: [&str; 3] = [SCREEN, "external", "agents"];
 
 /// The lane that always has worker processes (LIM-2.5a).
 const SCREEN: &str = "screen";
 
-/// The lanes whose work arrives in 0.11.0 (LIM-2.4b).
-pub(super) const LATER_LANES: [&str; 2] = ["background", "warm"];
+/// The lane of the jobs, and the one that computes questions before anyone asks them.
+const BACKGROUND: &str = "background";
+const WARM: &str = "warm";
+
+/// The lanes of a kind of work, after the others in the order of LIM-2.1 (LIM-2.4b).
+pub(super) const WORK_LANES: [&str; 2] = [BACKGROUND, WARM];
+
+/// The keys that a lane of a kind of work does not take: a job counts in the lane of its caller,
+/// and nobody asks what is warmed (LIM-2.4b).
+const USER_KEYS: [&str; 2] = ["requests_per_minute", "concurrent_requests"];
 
 /// The keys of `[limits]` that hold a byte size.
 const MEMORY_KEYS: [&str; 2] = ["total_memory_budget", "main_process_reserve"];
@@ -118,9 +126,18 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
             lane_findings(defaults, "limits.defaults", found);
         }
         let lanes = table_at(limits, "lanes");
-        for name in LANES {
+        for name in LANES.into_iter().chain(WORK_LANES) {
             if let Some(lane) = lanes.and_then(|lanes| table_at(lanes, name)) {
                 lane_findings(lane, &format!("limits.lanes.{name}"), found);
+            }
+        }
+        for name in WORK_LANES {
+            let lane = lanes.and_then(|lanes| table_at(lanes, name));
+            for key in USER_KEYS {
+                if lane.is_some_and(|lane| lane.get(key).and_then(count).is_some()) {
+                    let key = format!("limits.lanes.{name}.{key}");
+                    found.push((key, Problem::ValueNotAllowed));
+                }
             }
         }
         overrides::form_findings(limits, found);
@@ -185,9 +202,8 @@ fn sources(table: &Table) -> impl Iterator<Item = (&String, &Table)> {
 }
 
 /// The settings of the limits of a configuration whose form is valid, with the issuers `identity`
-/// and a cache of `cache_bytes` in memory. A lane that arrives later is `not yet available`
-/// (LIM-2.4b, ADM-2.12), and an override that contradicts the rest is `value not allowed`
-/// (LIM-4.6).
+/// and a cache of `cache_bytes` in memory. An override that contradicts the rest is `value not
+/// allowed` (LIM-4.6).
 pub fn limits(
     table: &Table,
     identity: Option<&IdentitySettings>,
@@ -196,11 +212,6 @@ pub fn limits(
 ) -> Option<LimitsSettings> {
     let section = table_at(table, "limits")?;
     let declared = table_at(section, "lanes");
-    for name in LATER_LANES {
-        if declared.is_some_and(|lanes| lanes.contains_key(name)) {
-            found.push((format!("limits.lanes.{name}"), Problem::NotYetAvailable));
-        }
-    }
     let issuers = identity.map_or(&[][..], IdentitySettings::issuers);
     let overrides = overrides::overrides(section, identity, found);
     let general = Section {
@@ -208,9 +219,14 @@ pub fn limits(
         general: None,
     };
     let mut lanes = Vec::new();
-    for name in LANES {
+    for name in LANES.into_iter().chain(WORK_LANES) {
         let lane = Lane::new(name.to_owned());
-        if is_used(&lane, issuers) {
+        let used = match name {
+            BACKGROUND => table.contains_key("jobs"),
+            WARM => cache_bytes > 0 && declared.is_some_and(|lanes| lanes.contains_key(WARM)),
+            _ => is_used(&lane, issuers),
+        };
+        if used {
             let own = declared.and_then(|lanes| table_at(lanes, name));
             lanes.push((lane, lane_settings(name, own, general.own)?));
         }
@@ -229,7 +245,7 @@ pub fn limits(
 
 /// Whether `lane` starts its processes: `screen` always, another when some request of `issuers`
 /// goes to it (LIM-2.5a), at a door that is turned on: those of the MCP door go to `agents`
-/// (MCP-1.4).
+/// (MCP-1.4). Those of a kind of work do not depend on the issuers.
 fn is_used(lane: &Lane, issuers: &[IssuerSettings]) -> bool {
     lane.as_str() == SCREEN || issuers.iter().any(|issuer| issuer.uses_lane(lane))
 }
@@ -299,6 +315,8 @@ const fn queue_defaults(lane: &str) -> (u64, u64) {
     match lane.as_bytes() {
         b"external" => (20, 5),
         b"agents" => (40, 10),
+        b"background" => (200, 3_600),
+        b"warm" => (1_000, 7_200),
         _ => (60, 10),
     }
 }

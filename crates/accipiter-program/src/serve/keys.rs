@@ -5,7 +5,8 @@
 //! Two encryption keys with the same 32 bytes stop the start the same way. The configuration of
 //! this version reads the signing keys `receipts.signing_key`, `sessions.signing_key` and
 //! `audit.seal_signing_key`, and the encryption keys `audit.sealed_key`,
-//! `storage.owner_digest_key` (OPS-2.14a) and `cache.shared.encryption_key` (CCH-11.1).
+//! `storage.owner_digest_key` (OPS-2.14a), `cache.shared.encryption_key` (CCH-11.1) and
+//! `jobs.encryption_key` (JOB-1.4a).
 
 #[cfg(doc)]
 use accipiter_storage::secrets::EncryptionKey;
@@ -26,6 +27,9 @@ pub(super) const OWNER_DIGEST_KEY: &str = "storage.owner_digest_key";
 
 /// The configuration key of the encryption key of the shared tier of the cache (CCH-11.1).
 pub(super) const CACHE_ENCRYPTION_KEY: &str = "cache.shared.encryption_key";
+
+/// The configuration key of the encryption key of the jobs (JOB-1.4a).
+pub(super) const JOBS_ENCRYPTION_KEY: &str = "jobs.encryption_key";
 
 /// The public keys of the signing keys read so far, and the fingerprints of the encryption keys
 /// read so far ([`EncryptionKey::fingerprint`]), each with its configuration key. A private key never leaves the value that reads it
@@ -119,6 +123,19 @@ mod tests {
         let mut keys = ReadKeys::default();
         assert_eq!(keys.encryption(AUDIT_SEALED_KEY, [7; 32]), Ok(()));
         assert_eq!(keys.encryption(OWNER_DIGEST_KEY, [8; 32]), Ok(()));
+    }
+
+    #[test]
+    fn job_1_4a_the_key_of_the_jobs_is_unlike_that_of_the_cache() {
+        let mut keys = ReadKeys::default();
+        assert_eq!(keys.encryption(CACHE_ENCRYPTION_KEY, [7; 32]), Ok(()));
+        assert_eq!(
+            keys.encryption(JOBS_ENCRYPTION_KEY, [7; 32]),
+            Err(ServeFailure::KeyReused {
+                first: CACHE_ENCRYPTION_KEY,
+                second: JOBS_ENCRYPTION_KEY,
+            })
+        );
     }
 
     #[test]

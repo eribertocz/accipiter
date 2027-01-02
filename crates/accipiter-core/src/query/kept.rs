@@ -29,6 +29,21 @@ impl QueryPath {
             .map_err(|error| Box::new(failures::code(error.code(), request_id)))
     }
 
+    /// Keeps `receipt` as [`Self::keep_receipt`], for the job `job_id`, which may run more than
+    /// once: the receipt of its last run is the one kept (JOB-1.2a, JOB-2.3).
+    pub(super) async fn keep_job_receipt(
+        &self,
+        job_id: RequestId,
+        identity: &Identity,
+        receipt: &SignedReceipt,
+    ) -> Result<(), Box<ErrorDocument>> {
+        self.components
+            .kept_receipts
+            .keep_again(job_id, &ReceiptOwner::of(identity), receipt)
+            .await
+            .map_err(|error| Box::new(failures::code(error.code(), job_id)))
+    }
+
     /// The receipt kept under `requested`, a `request_id` as the client wrote it, when
     /// `identity` made that request; answering `reading`, the request that asks for it.
     ///

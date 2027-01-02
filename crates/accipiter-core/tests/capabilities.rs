@@ -5,6 +5,7 @@
 
 mod query_support;
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use accipiter_contracts::common::{Door, ResultFormat};
@@ -12,12 +13,21 @@ use accipiter_contracts::documents::capabilities::Capabilities;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{DiscoverChecked, DiscoverFunction, OfferedFunctions};
 use accipiter_ports::{
-    ActiveModelState, AuditEvent, Lane, LimitRejection, PublicationState, Status,
+    ActiveModelState, AuditEvent, Lane, LimitRejection, PublicationState, Scope, Status,
 };
-use query_support::{BUSINESS_TIME_ZONE, Harness, identity};
+use query_support::{BUSINESS_TIME_ZONE, Harness, JOBS, MemoryJobs, identity, query_body, someone};
 use serde_json::json;
 
 fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>> {
+    run_as(harness, lane, &[])
+}
+
+/// The capabilities of a caller of `lane` with `scopes`.
+fn run_as(
+    harness: &Harness,
+    lane: &str,
+    scopes: &[Scope],
+) -> Result<Capabilities, Box<ErrorDocument>> {
     let request_id = harness.path.first_stages().start().unwrap();
     let function = DiscoverFunction::new("capabilities")
         .without_model()
@@ -26,7 +36,7 @@ fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>
         .path
         .received_discover(request_id, Door::Api, function);
     let mut caller = identity();
-    caller.scopes.clear();
+    caller.scopes = scopes.iter().copied().collect();
     caller.lane = Lane::new(lane.to_owned());
     let check = || {
         Ok(DiscoverChecked {
@@ -65,11 +75,11 @@ fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_s
     let harness = Harness::new();
     let document = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
     let contracts = document["contracts"].as_object().unwrap();
-    assert_eq!(contracts["accipiter.capabilities"], "1.1.0");
+    assert_eq!(contracts["accipiter.capabilities"], "1.2.0");
     assert!(!contracts.contains_key("accipiter.job"));
     let expected = json!({
         "contract": "accipiter.capabilities",
-        "contract_version": "1.1.0",
+        "contract_version": "1.2.0",
         "accipiter_version": env!("CARGO_PKG_VERSION"),
         "contracts": contracts,
         "menura_version": "1.6.2",
@@ -145,4 +155,48 @@ fn dis_1_8_the_capabilities_need_neither_a_model_nor_a_publication() {
 fn dis_7_1a_a_lane_that_does_not_exist_is_an_unexpected_failure() {
     let refused = run(&Harness::new(), "none").unwrap_err();
     assert_eq!(refused.code.as_str(), "ACC_INTERNAL");
+}
+
+// Covers: behavior/discover/values-and-freshness.md#9
+#[test]
+fn dis_7_1_who_may_create_jobs_reads_their_limits_and_its_own_use() {
+    let store = Arc::new(MemoryJobs::default());
+    let harness = Harness::new().with_jobs(&store, JOBS);
+    let jobs = || {
+        let document = run_as(&harness, "screen", &[Scope::Background]).unwrap();
+        serde_json::to_value(document.jobs).unwrap()
+    };
+    let limits = |stored_bytes: u64| {
+        json!({
+            "max_concurrent": 4,
+            "running": 0,
+            "max_stored_bytes": 1_u64 << 30,
+            "stored_bytes": stored_bytes,
+            "result_ttl_seconds": 3_600,
+            "max_stored_bytes_total": 1_u64 << 30,
+        })
+    };
+    assert_eq!(jobs(), limits(0));
+    harness.start_jobs();
+    let job_id = harness.create(&query_body(""));
+    harness.create_as(&someone("bob"), &query_body(""));
+    harness.until(|| store.state(job_id) == "succeeded");
+    let stored = store.phase(job_id).stored_bytes();
+    assert!(stored > 0);
+    assert_eq!(jobs(), limits(stored), "nothing of another user");
+}
+
+#[test]
+fn dis_7_1_job_1_6_without_the_scope_or_without_jobs_no_limits_are_told() {
+    let store = Arc::new(MemoryJobs::default());
+    let harness = Harness::new().with_jobs(&store, JOBS);
+    let without_scope = run(&harness, "screen").unwrap();
+    let without_jobs = run_as(&Harness::new(), "screen", &[Scope::Background]).unwrap();
+    for document in [without_scope, without_jobs] {
+        let document = serde_json::to_value(document).unwrap();
+        assert!(!document.as_object().unwrap().contains_key("jobs"));
+    }
+    store.unavailable.store(true, Ordering::SeqCst);
+    let refused = run_as(&harness, "screen", &[Scope::Background]).unwrap_err();
+    assert_eq!(refused.code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
 }

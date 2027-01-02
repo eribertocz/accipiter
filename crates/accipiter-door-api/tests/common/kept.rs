@@ -31,6 +31,15 @@ impl KeptReceipts for MemoryReceipts {
         Box::pin(async move { outcome })
     }
 
+    fn keep_again<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        self.keep(request_id, owner, receipt)
+    }
+
     fn find<'a>(
         &'a self,
         request_id: RequestId,

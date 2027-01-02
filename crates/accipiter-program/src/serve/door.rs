@@ -30,6 +30,7 @@ pub(super) async fn start_door(
     let DataPath {
         components,
         cache,
+        kept,
         workers,
         circuits,
         sealer,
@@ -43,7 +44,8 @@ pub(super) async fn start_door(
     let path = QueryPath::new(first_stages, components)
         .with_spools(Arc::new(spools))
         .with_client_limits(clients);
-    let path = Arc::new(cache.serve(path, parts));
+    let path = Arc::new(kept.serve(cache.serve(path, parts)));
+    path.start_jobs();
     receipt_key::record(&receipts, |line| log.error_stream(LineLevel::Warn, line)).await;
     let door = start(doors.api, Arc::clone(&path))
         .await

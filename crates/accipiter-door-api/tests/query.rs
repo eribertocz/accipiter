@@ -369,17 +369,6 @@ fn api_3_3_accept_without_the_media_type_of_the_format_answers_406() {
 }
 
 #[test]
-fn api_3_2_the_idempotency_key_header_is_not_available_in_0_3_0() {
-    let door = Harness::start(Mode::Direct);
-    let reply = post(&door, "json", &[("idempotency-key", "k-1")]);
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    let problem = reply.problem();
-    assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
-    assert_eq!(problem["operation"], "query");
-    assert_eq!(problem["available_in"], "0.11.0");
-}
-
-#[test]
 fn rec_4_1_a_malformed_body_without_a_valid_token_gets_the_identity_error() {
     let door = Harness::start(Mode::Direct);
     let json = [("content-type", "application/json")];

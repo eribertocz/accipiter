@@ -85,6 +85,20 @@ pub trait WorkStore: ObjectStore {
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
+/// A [`WorkStore`] that tells when each object was last written, for the passes that remove what
+/// is past its time (OPS-2.5).
+pub trait DatedWorkStore: WorkStore {
+    /// Every object whose key starts with the segments of `prefix`, in any order.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be listed.
+    fn list_dated(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<DatedEntry>, StoreError>> + Send;
+}
+
 /// The durable place as the expiry of the audit log opens it, with the credential of
 /// `[storage.durable_expiry]` (OPS-2.2, AUD-9.9): an [`ObjectStore`] that also deletes. The
 /// durable place every other component holds offers no deletion.
@@ -160,6 +174,16 @@ impl<T: ObjectStore + ?Sized> ObjectStore for &T {
 impl<T: DurableExpiryStore + ?Sized> DurableExpiryStore for &T {
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
         (**self).delete(key)
+    }
+}
+
+/// A reference to a dated work place is that place.
+impl<T: DatedWorkStore + ?Sized> DatedWorkStore for &T {
+    fn list_dated(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<DatedEntry>, StoreError>> + Send {
+        (**self).list_dated(prefix)
     }
 }
 

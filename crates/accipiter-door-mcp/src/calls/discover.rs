@@ -72,7 +72,8 @@ impl Call {
                     return Ok(document);
                 }
                 Some(ResultItem::Error(document)) => return Err(Box::new(document)),
-                None => return Err(self.internal()),
+                // The values of a field never become a job.
+                None | Some(ResultItem::Moved(_)) => return Err(self.internal()),
             }
         }
     }

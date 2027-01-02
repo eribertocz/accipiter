@@ -55,6 +55,11 @@ impl Failure {
         Self::Execution(ExecutionFailure::Accipiter(code))
     }
 
+    /// Whether it is the failure with the Accipiter code `code`.
+    pub(in crate::query) fn is(&self, code: ErrorCode) -> bool {
+        matches!(self, Self::Execution(ExecutionFailure::Accipiter(own)) if *own == code)
+    }
+
     /// Whether the executor reported that a pinned version no longer exists (EXD-4.7).
     pub(in crate::query) const fn is_version_expired(&self) -> bool {
         matches!(
@@ -107,6 +112,16 @@ impl PassedBatch {
             batch,
             bytes,
             hold: Some(hold),
+            room: None,
+        }
+    }
+
+    /// The batch `batch` of `bytes` bytes, in no memory of the cache.
+    pub(in crate::query) const fn read(batch: RecordBatch, bytes: u64) -> Self {
+        Self {
+            batch,
+            bytes,
+            hold: None,
             room: None,
         }
     }

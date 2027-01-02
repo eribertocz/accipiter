@@ -86,14 +86,18 @@ impl ModelVersions for TestVersions {
 }
 
 /// The adopted publications, read again from the catalog.
+/// The list and whether it cannot be read.
 #[derive(Default)]
-pub struct TestAdoptions(pub Mutex<Vec<ListedPublication>>);
+pub struct TestAdoptions(pub Mutex<Vec<ListedPublication>>, pub AtomicBool);
 
 impl AdoptedPublications for TestAdoptions {
     fn by_manifest_id<'a>(
         &'a self,
         manifest_id: &'a ManifestId,
     ) -> PortFuture<'a, Result<Option<ListedPublication>, AdoptionLookupError>> {
+        if self.1.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(AdoptionLookupError::StorageUnavailable) });
+        }
         let found = self
             .0
             .lock()

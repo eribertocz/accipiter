@@ -1,98 +1,9 @@
-use std::collections::BTreeMap;
-use std::future::{Future, ready};
-use std::sync::Mutex;
-
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_ports::{
-    IssuerId, ObjectEntry, RequestOutcome, RequestState, StoredObject, Subject, UtcTimestamp,
-    Version,
-};
+use accipiter_ports::{IssuerId, RequestOutcome, RequestState, Subject};
 
 use super::*;
-
-/// A durable place in memory, whose versions count the writes of each object.
-#[derive(Default)]
-struct Memory(Mutex<BTreeMap<ObjectKey, (Vec<u8>, u64)>>);
-
-fn version(number: u64) -> Version {
-    Version::new(Some(number.to_string()), None)
-}
-
-impl ObjectStore for Memory {
-    fn create(
-        &self,
-        key: &ObjectKey,
-        bytes: Vec<u8>,
-    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
-        let mut objects = self.0.lock().unwrap();
-        let outcome = if objects.contains_key(key) {
-            ConditionalWrite::Rejected
-        } else {
-            objects.insert(key.clone(), (bytes, 1));
-            ConditionalWrite::Written(version(1))
-        };
-        ready(Ok(outcome))
-    }
-
-    fn update(
-        &self,
-        key: &ObjectKey,
-        bytes: Vec<u8>,
-        expected: &Version,
-    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
-        let mut objects = self.0.lock().unwrap();
-        let outcome = match objects.get_mut(key) {
-            Some(object) if version(object.1) == *expected => {
-                *object = (bytes, object.1 + 1);
-                ConditionalWrite::Written(version(object.1))
-            }
-            _ => ConditionalWrite::Rejected,
-        };
-        ready(Ok(outcome))
-    }
-
-    fn read(
-        &self,
-        key: &ObjectKey,
-    ) -> impl Future<Output = Result<Option<StoredObject>, StoreError>> + Send {
-        let object = self
-            .0
-            .lock()
-            .unwrap()
-            .get(key)
-            .map(|(bytes, number)| StoredObject {
-                bytes: bytes.clone(),
-                version: version(*number),
-            });
-        ready(Ok(object))
-    }
-
-    fn list(
-        &self,
-        prefix: Option<&ObjectKey>,
-    ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
-        let entries = self
-            .0
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(key, _)| prefix.is_none_or(|prefix| key.is_under(prefix)))
-            .map(|(key, (bytes, _))| ObjectEntry {
-                key: key.clone(),
-                size: u64::try_from(bytes.len()).unwrap(),
-            })
-            .collect();
-        ready(Ok(entries))
-    }
-}
-
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(future)
-}
+use crate::test_store::{Kept, Memory, block_on};
 
 fn owner(subject: &str) -> RequestOwner {
     RequestOwner {
@@ -135,9 +46,9 @@ fn cancelled() -> RequestStatus {
 }
 
 #[test]
-fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
+fn api_6_1_each_status_replaces_the_one_before_and_is_read_back() {
     let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store, key());
+    let statuses = WorkRequestStatuses::new(&store, key());
     let analyst = owner("analyst-1");
     block_on(statuses.write(&analyst, &running())).unwrap();
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
@@ -151,7 +62,7 @@ fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
     block_on(statuses.write(&analyst, &cancelled())).unwrap();
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
     assert_eq!(found.unwrap().status, cancelled());
-    assert_eq!(store.0.lock().unwrap().len(), 2, "nothing is replaced");
+    assert_eq!(store.0.lock().unwrap().len(), 1, "the status is replaced");
 }
 
 // Covers: behavior/admin/operations.md#6
@@ -189,7 +100,7 @@ fn api_6_1_a_queued_status_without_a_number_as_its_position_is_not_read() {
 #[test]
 fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
     let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store, key());
+    let statuses = WorkRequestStatuses::new(&store, key());
     block_on(statuses.write(&owner("analyst-1"), &running())).unwrap();
     let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
     assert_eq!(found.unwrap().ownership, Ownership::Other);
@@ -199,8 +110,8 @@ fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
         Ok(None)
     );
     let objects = store.0.lock().unwrap();
-    let (key, (content, _)) = objects.iter().next().unwrap();
-    let expected = format!("requests/{}/status/00000000000000000000", request_id());
+    let (key, Kept { bytes: content, .. }) = objects.iter().next().unwrap();
+    let expected = format!("requests/{}/status", request_id());
     assert_eq!(key.as_str(), expected);
     let content = String::from_utf8(content.clone()).unwrap();
     assert!(!content.contains("analyst-1"), "{content}");
@@ -208,7 +119,7 @@ fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
 
 #[test]
 fn api_6_2_the_first_cancellation_mark_is_kept() {
-    let statuses = DurableRequestStatuses::new(Memory::default(), key());
+    let statuses = WorkRequestStatuses::new(Memory::default(), key());
     assert_eq!(block_on(statuses.cancellation_mark(request_id())), Ok(None));
     block_on(statuses.mark_cancelled(request_id(), CancelledBy::Operator)).unwrap();
     block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
@@ -224,9 +135,9 @@ fn ops_2_14b_a_status_is_read_by_its_owner_only() {
     let analyst = owner("analyst-1");
     let digest = key().digest(&analyst.issuer_id, &analyst.subject);
     let bytes = format::status_bytes(&digest, &running()).unwrap();
-    let status_key = key_of(request_id(), "status/00000000000000000000");
-    store.0.lock().unwrap().insert(status_key, (bytes, 1));
-    let statuses = DurableRequestStatuses::new(&store, key());
+    let status_key = key_of(request_id(), "status");
+    block_on(store.create(&status_key, bytes)).unwrap();
+    let statuses = WorkRequestStatuses::new(&store, key());
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
     assert_eq!(found.unwrap().ownership, Ownership::Owner);
     let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
@@ -236,11 +147,11 @@ fn ops_2_14b_a_status_is_read_by_its_owner_only() {
 #[test]
 fn ops_2_14c_a_status_is_written_with_the_digest_of_its_owner() {
     let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store, key());
+    let statuses = WorkRequestStatuses::new(&store, key());
     let analyst = owner("analyst-1");
     block_on(statuses.write(&analyst, &running())).unwrap();
     let objects = store.0.lock().unwrap();
-    let (content, _) = objects.values().next().unwrap();
+    let content = &objects.values().next().unwrap().bytes;
     let (stored, _) = format::parse_status(content, request_id()).unwrap();
     assert_eq!(stored, key().digest(&analyst.issuer_id, &analyst.subject));
 }
@@ -251,9 +162,9 @@ fn ops_2_14b_a_status_whose_owner_has_no_prefix_belongs_to_nobody() {
     let analyst = owner("analyst-1");
     let digest = key().digest(&analyst.issuer_id, &analyst.subject);
     let bytes = format::status_bytes(digest.strip_prefix("k1:").unwrap(), &running()).unwrap();
-    let status_key = key_of(request_id(), "status/00000000000000000000");
-    store.0.lock().unwrap().insert(status_key, (bytes, 1));
-    let statuses = DurableRequestStatuses::new(&store, key());
+    let status_key = key_of(request_id(), "status");
+    block_on(store.create(&status_key, bytes)).unwrap();
+    let statuses = WorkRequestStatuses::new(&store, key());
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
     assert_eq!(found.unwrap().ownership, Ownership::Other);
 }
@@ -263,37 +174,58 @@ fn key_of(request_id: RequestId, name: &str) -> ObjectKey {
     super::key(request_id, name).unwrap()
 }
 
-#[test]
-fn adm_10_9_the_statuses_and_the_mark_have_their_form_and_changed_ones_have_not() {
-    let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store, key());
-    let analyst = owner("analyst-1");
-    block_on(statuses.write(&analyst, &running())).unwrap();
-    block_on(statuses.write(&analyst, &cancelled())).unwrap();
-    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
-    let objects = store.0.lock().unwrap();
-    assert_eq!(objects.len(), 3);
-    for (key, (content, _)) in objects.iter() {
-        assert_eq!(request_form(key, content), ObjectForm::Valid, "{key}");
-        assert_eq!(request_form(key, b"{}"), ObjectForm::Invalid, "{key}");
-        let renamed = ObjectKey::new(&format!("{key}.part")).unwrap();
-        assert_eq!(request_form(&renamed, content), ObjectForm::Invalid);
+/// The instant `seconds` after the epoch.
+fn at(seconds: i128) -> UtcTimestamp {
+    UtcTimestamp::from_unix_nanoseconds(seconds * 1_000_000_000)
+}
+
+/// `cancelled`, ended at `ended`.
+fn ended(ended: UtcTimestamp) -> RequestStatus {
+    let mut status = cancelled();
+    if let RequestState::Ended { at, .. } = &mut status.state {
+        *at = ended;
     }
-    let other = ObjectKey::new("receipts/other").unwrap();
-    assert_eq!(request_form(&other, b"{}"), ObjectForm::Undefined);
+    status
 }
 
 #[test]
-fn adm_10_9_ops_2_14c_a_status_has_its_form_only_with_an_owner_digest() {
-    let analyst = owner("analyst-1");
-    let status_key = key_of(request_id(), "status/00000000000000000000");
-    let form = |owner: &str| {
-        let bytes = format::status_bytes(owner, &running()).unwrap();
-        request_form(&status_key, &bytes)
-    };
-    let digest = key().digest(&analyst.issuer_id, &analyst.subject);
-    assert_eq!(form(&digest), ObjectForm::Valid);
-    for other in [digest.strip_prefix("k1:").unwrap(), "k2:00"] {
-        assert_eq!(form(other), ObjectForm::Invalid, "{other}");
-    }
+fn api_6_4_ops_2_5_the_pass_removes_a_status_and_its_mark_past_their_time() {
+    let store = Memory::default();
+    let statuses = WorkRequestStatuses::new(&store, key());
+    store.at(at(1_000));
+    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
+    block_on(statuses.write(&owner("analyst-1"), &ended(at(1_000)))).unwrap();
+    let pass = |now| block_on(statuses.remove_expired(at(now), Duration::from_mins(15))).unwrap();
+    pass(1_899);
+    assert_eq!(store.0.lock().unwrap().len(), 2);
+    pass(1_900);
+    assert_eq!(store.0.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn api_6_4_the_pass_keeps_a_request_in_progress_and_removes_one_left_behind() {
+    let store = Memory::default();
+    let statuses = WorkRequestStatuses::new(&store, key());
+    store.at(at(1_000));
+    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
+    block_on(statuses.write(&owner("analyst-1"), &running())).unwrap();
+    let pass = |now| block_on(statuses.remove_expired(at(now), Duration::from_mins(15))).unwrap();
+    pass(80_000);
+    assert_eq!(store.0.lock().unwrap().len(), 2);
+    pass(1_000 + 900 + 86_400);
+    assert_eq!(store.0.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn api_6_4_the_pass_removes_a_mark_without_a_status_and_a_status_of_another_form() {
+    let store = Memory::default();
+    let statuses = WorkRequestStatuses::new(&store, key());
+    store.at(at(1_000));
+    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
+    let pass = || block_on(statuses.remove_expired(at(2_000), Duration::from_mins(15))).unwrap();
+    pass();
+    assert_eq!(store.0.lock().unwrap().len(), 0);
+    block_on(store.create(&key_of(request_id(), "status"), b"{}".to_vec())).unwrap();
+    pass();
+    assert_eq!(store.0.lock().unwrap().len(), 0);
 }

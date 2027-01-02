@@ -1,9 +1,10 @@
 //! The receipts kept in the durable place under their `request_id`, readable by the identity
 //! that made the request only (API-4.2, ERR-1.7, OPS-2).
 //!
-//! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3). Its
-//! content is two lines: the owner digest (OPS-2.14 to OPS-2.14c) and the compact JWS of the
-//! receipt. The owner is kept only as that digest, so the durable place never holds the identity in clear. An auditor reads a receipt
+//! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3), and
+//! "only if unchanged" by a job that runs again (JOB-2.3). Its content is two lines: the owner
+//! digest (OPS-2.14 to OPS-2.14c) and the compact JWS of the receipt. The owner is kept only as
+//! that digest, so the durable place never holds the identity in clear. An auditor reads a receipt
 //! whoever made it (RCP-6.4a, RCP-6.7a). Nothing here deletes: the expiry of the audit log
 //! deletes a kept receipt with the start record of its request (RCP-5.1a), and a receipt deleted
 //! so reads as one that never existed (RCP-6.1).
@@ -18,6 +19,9 @@ use crate::owner_digest::{OwnerDigestKey, is_owner_digest};
 
 /// The prefix of the key of every kept receipt.
 const PREFIX: &str = "receipts";
+
+/// How often the receipt of a job that ran again is written, when another run gets ahead.
+const ATTEMPTS: usize = 3;
 
 /// The receipts kept in a durable place.
 #[derive(Debug)]
@@ -39,16 +43,44 @@ impl<S: ObjectStore> DurableReceipts<S> {
         owner: &ReceiptOwner,
         receipt: &SignedReceipt,
     ) -> Result<(), StoreError> {
-        let key = key(request_id)?;
-        let content = format!(
-            "{}\n{}\n",
-            self.owner_key.digest(&owner.issuer_id, &owner.subject),
-            receipt.as_str()
-        );
-        match self.store.create(&key, content.into_bytes()).await? {
+        let content = self.content(owner, receipt);
+        match self.store.create(&key(request_id)?, content).await? {
             ConditionalWrite::Written(_) => Ok(()),
             ConditionalWrite::Rejected => Err(StoreError::Unavailable),
         }
+    }
+
+    async fn write_again(
+        &self,
+        request_id: RequestId,
+        owner: &ReceiptOwner,
+        receipt: &SignedReceipt,
+    ) -> Result<(), StoreError> {
+        let key = key(request_id)?;
+        let (issuer_id, subject) = (&owner.issuer_id, &owner.subject);
+        for _ in 0..ATTEMPTS {
+            let content = self.content(owner, receipt);
+            let write = match self.store.read(&key).await? {
+                None => self.store.create(&key, content).await?,
+                Some(object) => {
+                    let (of, _) = lines(&object.bytes).ok_or(StoreError::Unavailable)?;
+                    if !self.owner_key.matches(of, issuer_id, subject) {
+                        return Err(StoreError::Unavailable);
+                    }
+                    self.store.update(&key, content, &object.version).await?
+                }
+            };
+            if let ConditionalWrite::Written(_) = write {
+                return Ok(());
+            }
+        }
+        Err(StoreError::Unavailable)
+    }
+
+    /// The object of `receipt`, of `owner`.
+    fn content(&self, owner: &ReceiptOwner, receipt: &SignedReceipt) -> Vec<u8> {
+        let owner = self.owner_key.digest(&owner.issuer_id, &owner.subject);
+        format!("{owner}\n{}\n", receipt.as_str()).into_bytes()
     }
 
     async fn read(
@@ -86,6 +118,15 @@ impl<S: ObjectStore> KeptReceipts for DurableReceipts<S> {
         receipt: &'a SignedReceipt,
     ) -> PortFuture<'a, Result<(), StoreError>> {
         Box::pin(self.write(request_id, owner, receipt))
+    }
+
+    fn keep_again<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        Box::pin(self.write_again(request_id, owner, receipt))
     }
 
     fn find<'a>(

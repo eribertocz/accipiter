@@ -37,6 +37,8 @@ pub(crate) struct Shared {
     pub(crate) allowed_origins: AllowedOrigins,
     pub(crate) forwarded_for: Option<ForwardedForHeader>,
     pub(crate) metadata: ResourceMetadata,
+    /// The bytes of an `arrow` result held before the first one is sent (API-3.5).
+    pub(crate) held_bytes: usize,
     pub(crate) running: Version,
 }
 
@@ -216,6 +218,7 @@ async fn respond(
         query: &shared.query,
         forwarded_for: shared.forwarded_for.as_ref(),
         metadata: &shared.metadata,
+        held_bytes: shared.held_bytes,
         running: shared.running,
     };
     let request = ProtectedRequest {

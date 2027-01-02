@@ -42,6 +42,8 @@ pub struct DeclaredDoor {
     pub metadata: ResourceMetadata,
     /// `tls.mode`, with what it needs.
     pub tls: TlsDeclaration,
+    /// `buffer_before_first_byte`, in bytes (API-3.5).
+    pub held_bytes: usize,
     /// The MCP door, when it is turned on too: it needs this one (MCP-1.5).
     pub mcp: Option<DeclaredMcpDoor>,
 }
@@ -107,10 +109,11 @@ fn later_doors(table: &Table, found: &mut Vec<Found>) {
 }
 
 /// The declaration of the door `api`; turned on, its settings, with those of the MCP door that
-/// needs it (API-1.4, API-2.2, API-2.6, IDN-12.4, MCP-1.5). A door of a later version must not be turned on (ADM-2.12).
+/// needs it, holding `held_bytes` of an answer before its first byte leaves (API-1.4, API-2.2, API-2.6, IDN-12.4, MCP-1.5). A door of a later version must not be turned on (ADM-2.12).
 pub(super) fn door(
     table: &Table,
     metadata: DoorsMetadata,
+    held_bytes: usize,
     found: &mut Vec<Found>,
 ) -> Option<DoorDeclaration> {
     later_doors(table, found);
@@ -143,6 +146,7 @@ pub(super) fn door(
         allowed_origins: origins?,
         metadata: metadata.api?,
         tls: tls?,
+        held_bytes,
         mcp,
     })))
 }

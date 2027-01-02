@@ -349,6 +349,7 @@ declared: without a table of its own, a lane takes its limits from `[limits.defa
 |---|---|---|
 | `screen` | People of the company | `workers` of `[limits.defaults]` |
 | `external` | People of other companies: an issuer with `user_type = "external"` or `lane = "external"` | 1, only if an issuer uses it |
+| `background` | The [jobs](#jobs-queries-in-the-background) of everybody | 1, only with the section `[jobs]` |
 | `agents` | Assistants and programs: whoever uses the MCP door, the clients of `agent_clients` and `machine_clients`, and an issuer with `user_type = "machine"` or `lane = "agents"` | 1, only if the MCP door is on or an issuer uses it |
 
 **To give a lane to an assistant** that uses the API door, name its client in the issuer that signs
@@ -412,6 +413,74 @@ at the start.
 [limits]
 total_memory_budget = "28GB"
 ```
+
+### Jobs: queries in the background
+
+A query that takes longer than its lane allows can run as a **job**: the client creates it, follows
+it and collects its result later (JOB-1). Jobs are off until the configuration has the section
+`[jobs]`. Without it nothing is stored, no process starts, and creating a job answers
+`ACC_JOB_NOT_ENABLED` (JOB-1.6).
+
+```toml
+[jobs]
+encryption_key = "secret:accipiter_jobs_key"  # mandatory, unlike every other key
+max_stored_bytes_per_user = "1GB"     # mandatory: the results that one user keeps
+max_stored_bytes_total = "20GB"       # mandatory, at most 80 % of storage.work.max_bytes, less cache.shared.max_bytes
+result_ttl_seconds = 86400            # 60 to 604800: how long a result is kept
+max_concurrent_per_user = 4           # 1 to 100: jobs of a user that run at once; the others wait
+requeue_on_interruption = 1           # 0 to 5: how many times a job goes back to the queue
+status_wait_max_seconds = 30          # 1 to 60: the longest wait of `Prefer: wait`
+
+[limits.lanes.background]             # optional: the processes that run the jobs
+workers = 1
+timeout_seconds = 1800
+```
+
+- **Memory.** With the section a replica starts the processes of the lane `background`, one unless
+  the table says more. Count them when you [choose the memory](#lanes-daily-quotas-and-memory).
+- **The results** wait in the work place, in parts, each encrypted with `encryption_key`, which is
+  the same in every replica. Nothing there says who asked, what, nor a value (JOB-1.4a). After the
+  key changes, the jobs kept before cannot be read: change it when nobody waits for one.
+- **Who may use them.** Creating a job needs the scopes `accipiter:query` and
+  `accipiter:background`; following, cancelling and collecting one needs `accipiter:query`
+  (JOB-4.1). Whoever collects a result gets it with the permissions they have then: a role taken
+  away since leaves them with nothing (JOB-3.2).
+- **Several replicas** share the jobs through the work place. When one stops or goes down, another
+  runs its jobs again (JOB-2.3).
+
+A client creates a job with `POST /v1/jobs`, whose body is that of `POST /v1/query`, and reads its
+state with `GET /v1/jobs/<job_id>`; with the header `Prefer: wait=30` the answer waits until the
+state changes. `GET /v1/jobs/<job_id>/result` gives the result, as many times as asked until it
+expires, and `DELETE /v1/jobs/<job_id>` cancels it. A query with `"allow_background": true` that
+reaches the time limit of its lane answers 202 with the job it goes on as, instead of an error
+(REC-8.4). `GET /v1/capabilities` tells who has the scope `accipiter:background` the limits of its
+jobs and what it uses of them (DIS-7.1).
+
+These keys of `[doors.api]` are optional:
+
+```toml
+[doors.api]
+buffer_before_first_byte = "8MB"      # 64KB to 64MB: what is held of a result before it starts to leave
+request_status_ttl_seconds = 900      # 60 to 86400: how long the status of an ended request is kept
+```
+
+Until the first byte of a result leaves, a query that fails answers with its error, and one that
+reaches its time limit can become a job. A larger `buffer_before_first_byte` leaves more time for both,
+and takes that memory for each answer that is being sent.
+
+The header `Idempotency-Key`, or the field `idempotency_key`, lets a client send a request again
+without starting it twice (REC-10). This needs no section. What the second one gets depends on the
+first (REC-10.3a):
+
+- **It still runs:** the second shares its execution. On another replica it waits until the first
+  ends, at most the time limit of its lane, and then goes on as a new request.
+- **It became a job:** the second gets that job.
+- **It was a query that ended:** the second runs as a new request, with its own receipt. The cache
+  normally answers it.
+- **It failed or was cancelled:** its key is free, and the second runs as a new request.
+
+The same key with another request answers `ACC_REC_IDEMPOTENCY_CONFLICT` (REC-10.4). A key is kept for
+24 hours.
 
 ### Protecting the seals: a copy and time stamps
 
@@ -564,12 +633,14 @@ The secrets directory holds one file per secret, named as the configuration name
 | `accipiter_audit_seal_key` | `audit.seal_signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the two above (OPS-4.3): it signs the seals of the audit log (AUD-7.2) |
 | `accipiter_owner_digest_key` | `storage.owner_digest_key` | 32 random bytes in base64url without padding, another key than the master key of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (OPS-2.14a, OPS-4.1a) |
 | `accipiter_cache_key` | `cache.shared.encryption_key`, only with that section | 32 random bytes in base64url without padding, unlike every other key; any other length stops the start with `ACC_OPS_SECRET_INVALID` (CCH-4.1, OPS-4.1a) |
+| `accipiter_jobs_key` | `jobs.encryption_key`, only with the section `[jobs]` | 32 random bytes in base64url without padding, unlike every other key; any other length stops the start with `ACC_OPS_SECRET_INVALID` (JOB-1.4a, OPS-4.1a) |
 | `tsa_a_certificate` | `audit.timestamps[].certificate`, only with time stamps | One certificate in PEM (`-----BEGIN CERTIFICATE-----`): the one that signs the time stamps of that service (AUD-7.7) |
 | `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
 Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
 reads: two signing keys with the same public key, or two encryption keys with the same 32 bytes,
-such as `storage.owner_digest_key`, `audit.sealed_key` and `cache.shared.encryption_key`, stop it with `ACC_OPS_KEY_REUSED`,
+such as `storage.owner_digest_key`, `audit.sealed_key`, `cache.shared.encryption_key` and
+`jobs.encryption_key`, stop it with `ACC_OPS_KEY_REUSED`,
 naming the two configuration keys (OPS-4.3a, OPS-2.14a). One way to create a signing key:
 
 ```sh
@@ -582,6 +653,7 @@ One way to create the master key of the audit log, and the owner digest key the 
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_audit_master_key
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_owner_digest_key
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_cache_key
+openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_jobs_key
 ```
 
 Accipiter does not start if the directory or a file in it is readable by other system users
@@ -739,6 +811,31 @@ promised to read what the new one writes: to go back, you restore the copy that 
 upgrade.
 
 Go one minor version at a time, each with the guide of the version you go to.
+
+### From 0.10.0 to 0.11.0
+
+Follow the steps of [the previous upgrade](#from-090-to-0100) with the archive of 0.11.0, without its
+step 5: 0.11.0 reads again the table `[jobs]` and the four keys of `[doors.api]` that 0.10.0 refused.
+An installation that does not add `[jobs]` starts the same processes as before.
+
+**The statuses of the requests** are in the work place from 0.11.0, and leave by themselves
+`request_status_ttl_seconds` after the request ends, 900 by default (API-6.4). Those that earlier
+versions wrote stay in the durable place, under `requests/`, and 0.11.0 neither reads nor deletes
+them. Once no replica of 0.10.0 runs, and if you will not go back, whoever administers the store may
+delete that folder. Never delete another one of the durable place.
+
+**What changes for your clients:**
+
+- The jobs, `/v1/jobs`, answer as [this guide says](#jobs-queries-in-the-background). Without
+  `[jobs]`, creating one answers `ACC_JOB_NOT_ENABLED`.
+- A request sent again with its idempotency key shares the first while it runs, or gets the job it
+  became. Once a query ended, it runs again as a new request, with another receipt, which the cache
+  normally answers (REC-10.3a). The same key with another request answers
+  `ACC_REC_IDEMPOTENCY_CONFLICT` (REC-10.4).
+- Browsers of an allowed origin may send `Idempotency-Key` and `Prefer` (API-2.6).
+
+**To go back to 0.10.0**, do as the previous upgrade says for 0.9.0, and delete from the configuration
+what its step 5 names: 0.10.0 does not start with it. The jobs are lost: collect their results first.
 
 ### From 0.9.0 to 0.10.0
 

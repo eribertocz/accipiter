@@ -11,8 +11,9 @@ use common::{
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
 /// What an unknown key of `[doors.api]` is answered with (ADM-2.11a).
-const UNKNOWN_IN_THE_DOOR: &str = "unknown key, expected one of: \
-    allowed_origins, enabled, listen, listen_address, listen_port, tls";
+const UNKNOWN_IN_THE_DOOR: &str = "unknown key, expected one of: allowed_origins, \
+     batch_max_requests, batch_result_ttl_seconds, buffer_before_first_byte, enabled, listen, \
+     listen_address, listen_port, request_status_ttl_seconds, tls";
 
 /// What an unknown key of `[[identity.issuers]]` is answered with (ADM-2.11a).
 const UNKNOWN_IN_AN_ISSUER: &str = "unknown key, expected one of: \
@@ -187,26 +188,26 @@ fn adm_2_12_a_door_of_a_later_version_is_not_yet_available_only_when_it_is_turne
 }
 
 #[test]
-fn adm_2_12_the_keys_of_the_api_door_that_no_version_read_are_not_yet_available() {
-    let scratch = Scratch::new("later-api-keys");
+fn adm_2_12_the_keys_of_the_api_door_are_read_within_their_ranges() {
+    let scratch = Scratch::new("api-keys");
     let given = [
-        "batch_max_requests = 50",
-        "batch_result_ttl_seconds = 300",
-        "buffer_before_first_byte = \"8MB\"",
-        "request_status_ttl_seconds = 900",
+        ("batch_max_requests", "50", "0"),
+        ("batch_result_ttl_seconds", "300", "0"),
+        ("buffer_before_first_byte", "\"8MB\"", "\"2GB\""),
+        ("request_status_ttl_seconds", "900", "0"),
     ];
     let valid = std::fs::read_to_string(fixtures().join("valid.toml")).unwrap();
-    for (key, enabled) in given.iter().flat_map(|key| [(key, true), (key, false)]) {
-        let door = format!("[doors.api]\n{key}");
-        let text = valid.replace("[doors.api]", &door);
-        let text = text.replace("enabled = true", &format!("enabled = {enabled}"));
-        let path = scratch.write("later.toml", &text);
-        let result = run(&["check", "--config", path.to_str().unwrap()]);
-        let name = key.split(' ').next().unwrap();
-        let line = format!("doors.api.{name}: not yet available (ADM-2.12)\n{INVALID}");
-        assert!(result.stdout.ends_with(&line), "{}", result.stdout);
-        assert_eq!(result.stdout.lines().count(), 2, "{}", result.stdout);
-        assert_eq!(result.status, 1);
+    let checked = |key: &str, value: &str| {
+        let text = valid.replace("[doors.api]", &format!("[doors.api]\n{key} = {value}"));
+        let path = scratch.write("keys.toml", &text);
+        run(&["check", "--config", path.to_str().unwrap()])
+    };
+    for (key, allowed, outside) in given {
+        let read = checked(key, allowed);
+        assert_eq!((read.stdout.as_str(), read.status), ("ok\n", 0), "{key}");
+        let refused = checked(key, outside);
+        assert!(refused.stdout.contains(key), "{}", refused.stdout);
+        assert_eq!(refused.status, 1, "{key}");
     }
 }
 
@@ -286,7 +287,7 @@ fn adm_2_11a_each_problem_says_its_line_and_what_to_write() {
          concurrent_requests, daily_quota_seconds, max_result_bytes, max_rows, queue_length, \
          queue_wait_seconds, requests_per_minute, timeout_seconds, worker_memory, worker_temp, \
          worker_threads, workers (ADM-2.3)\n\
-         first.toml:8: limits.lanes.warn: unknown key, expected one of: agents, external, screen \
+         first.toml:8: limits.lanes.warn: unknown key, expected one of: agents, background, external, screen, warm \
          (ADM-2.3)\n\
          second.toml:2: audit.retention_day: unknown key, expected one of: confirm_timeout_ms, \
          forward, group_commit_ms, group_max_records, retention_days, seal_interval_seconds, \
@@ -475,7 +476,7 @@ fn adm_2_9_entries_of_tables_whose_keys_the_deployment_names_are_checked() {
              named_keys_invalid.toml:13: executors.duckdb.sources.bronze.location: unknown key, expected one of: credentials, max_concurrent_queries (ADM-2.3)\n\
              named_keys_invalid.toml:9: identity.issuers[0].attributes.region: secret reference not allowed (ADM-2.2)\n\
              named_keys_invalid.toml:6: identity.issuers[0].roles_map.other: wrong type, expected string (ADM-2.9)\n\
-             named_keys_invalid.toml:15: limits.lanes.other: unknown key, expected one of: agents, external, screen (ADM-2.3)\n{INVALID}"
+             named_keys_invalid.toml:15: limits.lanes.other: unknown key, expected one of: agents, background, external, screen, warm (ADM-2.3)\n{INVALID}"
         )
     );
     assert!(!result.stdout.contains("plain-"));

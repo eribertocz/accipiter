@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{
-    DiscoverReceived, Identity, QueryPath, RequestId, RequestPath, RequestPlace, SessionReceived,
+    AdminReceived, Identity, QueryPath, Received, RequestId, RequestPath, RequestPlace,
+    SessionReceived,
 };
 use accipiter_functions::RequestBody;
 use accipiter_http::form::has_unknown_field;
@@ -22,7 +23,7 @@ use axum::response::Response;
 use serde_json::Map;
 
 use crate::caller::Caller;
-use crate::later::not_yet_available;
+use crate::later::{needs_jobs, not_yet_available};
 use crate::matching::Target;
 use crate::request_count::{emergency, is_administration};
 use crate::route::{Route, Version};
@@ -34,6 +35,8 @@ pub(crate) struct Door<'a> {
     pub(crate) query: &'a Arc<QueryPath>,
     pub(crate) forwarded_for: Option<&'a ForwardedForHeader>,
     pub(crate) metadata: &'a ResourceMetadata,
+    /// The bytes of an `arrow` result held before the first one is sent (API-3.5).
+    pub(crate) held_bytes: usize,
     pub(crate) running: Version,
 }
 
@@ -136,6 +139,7 @@ async fn checked(
 
 /// The answer to a request that passed every check. A body over the size limit is refused by the
 /// function that reads it, in its place among its checks, and here for any other one (API-2.8).
+/// Without jobs, nothing that stores a result is created (JOB-1.6).
 async fn serve(
     door: &Door<'_>,
     request: &ProtectedRequest<'_>,
@@ -143,9 +147,15 @@ async fn serve(
     identity: &Identity,
     route: Route,
 ) -> Response {
-    let refuses_the_size = ServedFunction::of(route).is_some_and(ServedFunction::refuses_the_size);
+    let without_jobs = needs_jobs(route) && !door.query.offers_jobs();
+    let refuses_the_size =
+        !without_jobs && ServedFunction::of(route).is_some_and(ServedFunction::refuses_the_size);
     if matches!(request.body, RequestBody::TooLarge) && !refuses_the_size {
         let code = ErrorCode::RecRequestTooLarge;
+        return caller.refuse(identity, code, request.request_id).await;
+    }
+    if without_jobs {
+        let code = ErrorCode::JobNotEnabled;
         return caller.refuse(identity, code, request.request_id).await;
     }
     answer_of(door, request, caller, identity, route).await
@@ -161,15 +171,11 @@ async fn answer_of(
 ) -> Response {
     let (path, request_id) = (request.path, request.request_id);
     match (ServedFunction::of(route), caller) {
-        (Some(ServedFunction::Query), Caller::Query(query, received)) => {
-            let call = crate::query::QueryCall {
-                path: query,
-                received,
-                identity,
-                headers: request.headers,
-                body: request.body,
-            };
-            crate::query::answer(&call).await
+        (Some(function), Caller::Query(query, received)) => {
+            over_data(door, request, identity, function, (query, received)).await
+        }
+        (Some(function), _) if function.is_job_reading() => {
+            crate::jobs::answer(door, request, identity, function).await
         }
         (Some(ServedFunction::RequestStatus), _) => {
             crate::request_status::status(door.query, identity, path, request_id).await
@@ -190,21 +196,66 @@ async fn answer_of(
             session(request, identity, function, query, received).await
         }
         (Some(function), Caller::Discover(query, received)) => {
-            discover(request, identity, function, query, received).await
-        }
-        (Some(ServedFunction::ReplicaStatus), Caller::Admin(query, received)) => {
-            crate::admin_status::answer(query, received, identity).await
-        }
-        (Some(function), Caller::Admin(query, received)) if function.is_cache() => {
-            crate::admin_cache::answer(query, received, identity, function, request.body).await
+            let call = crate::discover::DiscoverCall {
+                path: query,
+                received,
+                identity,
+                function,
+                headers: request.headers,
+                body: request.body,
+            };
+            discover(request, &call).await
         }
         (Some(function), Caller::Admin(query, received)) => {
-            crate::admin_models::answer(query, received, identity, function, request.body).await
+            administration(request, identity, function, query, received).await
         }
         (Some(function), _) if function.is_audit_read() || function.is_receipt_level() => {
             read_recorded(door, request, identity, function).await
         }
         _ => not_yet_available(route, door.running, request_id),
+    }
+}
+
+/// The answer of a query, of the creation of a job or of the collection of its result (API-3,
+/// JOB-1.2a, JOB-3.1).
+async fn over_data(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+    (path, received): (&Arc<QueryPath>, &Received),
+) -> Response {
+    let call = crate::query::QueryCall {
+        path,
+        received,
+        identity,
+        headers: request.headers,
+        body: request.body,
+        held_bytes: door.held_bytes,
+    };
+    match function {
+        ServedFunction::CreateJob => crate::jobs::create(&call).await,
+        ServedFunction::JobResult => crate::jobs::collect(&call, request.path).await,
+        _ => crate::query::answer(&call).await,
+    }
+}
+
+/// The answer of an administration function (ADM-3, CCH-10, LIM-11.4a).
+async fn administration(
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+    path: &QueryPath,
+    received: &AdminReceived,
+) -> Response {
+    match function {
+        ServedFunction::ReplicaStatus => {
+            crate::admin_status::answer(path, received, identity).await
+        }
+        function if function.is_cache() => {
+            crate::admin_cache::answer(path, received, identity, function, request.body).await
+        }
+        _ => crate::admin_models::answer(path, received, identity, function, request.body).await,
     }
 }
 
@@ -230,32 +281,21 @@ async fn session(
 /// The answer of a discover function (DIS-1.7a).
 async fn discover(
     request: &ProtectedRequest<'_>,
-    identity: &Identity,
-    function: ServedFunction,
-    path: &Arc<QueryPath>,
-    received: &DiscoverReceived,
+    call: &crate::discover::DiscoverCall<'_>,
 ) -> Response {
-    if function.is_catalog() {
+    if call.function.is_catalog() {
         let call = crate::catalog::CatalogCall {
-            path,
-            received,
-            identity,
-            function,
+            path: call.path,
+            received: call.received,
+            identity: call.identity,
+            function: call.function,
             headers: request.headers,
             query: request.query,
             body: request.body,
         };
         return crate::catalog::answer(&call).await;
     }
-    let call = crate::discover::DiscoverCall {
-        path,
-        received,
-        identity,
-        function,
-        headers: request.headers,
-        body: request.body,
-    };
-    crate::discover::answer(&call).await
+    crate::discover::answer(call).await
 }
 
 /// The answer of a function whose read is recorded before it is delivered: a read of the audit

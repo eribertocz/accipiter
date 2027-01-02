@@ -141,7 +141,7 @@ fn mcp_2_5_a_preflight_allows_the_headers_of_the_protocol() {
         assert_eq!(reply.status, 204);
         assert_eq!(reply.header("access-control-allow-methods"), Some("POST"));
         let expected = "Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match, \
-                        MCP-Protocol-Version, Mcp-Method, Mcp-Name";
+                        Idempotency-Key, Prefer, MCP-Protocol-Version, Mcp-Method, Mcp-Name";
         let allowed = reply.header("access-control-allow-headers");
         assert_eq!(allowed, Some(expected));
         let origin = reply.header("access-control-allow-origin");

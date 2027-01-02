@@ -87,3 +87,16 @@ fn api_4_2_a_store_that_does_not_keep_the_receipt_gives_its_error() {
         "ACC_OPS_STORAGE_UNAVAILABLE"
     );
 }
+
+#[test]
+fn api_4_2_a_store_that_cannot_be_read_gives_its_error() {
+    let harness = Harness::new();
+    harness.kept.unavailable.store(true, Ordering::SeqCst);
+    let (made, reading, owner) = (harness.receive(), harness.receive(), identity());
+    let requested = made.request_id.to_string();
+    let read = harness
+        .path
+        .kept_receipt(reading.request_id, &owner, &requested);
+    let refused = harness.runtime.block_on(read).unwrap_err();
+    assert_eq!(refused.code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
+}

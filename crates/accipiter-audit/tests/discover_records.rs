@@ -101,6 +101,7 @@ fn dis_1_7a_both_records_of_a_query_of_a_discover_function_name_it() {
             dimensions: vec!["ZONES.NAME".to_owned()],
             filters: Vec::new(),
             form: Form::Query,
+            target: None,
         }),
         plan: None,
         sealed: None,
@@ -164,4 +165,29 @@ fn aud_3_2_the_body_is_only_in_the_sealed_part_of_the_end_record() {
 fn aud_2_4_the_question_of_an_explanation_is_only_in_the_sealed_part_of_its_record() {
     let record = sealed_record(&explanation(), "audit_read");
     assert_eq!(record["asked"], json!({"action": "explain", "filter": {}}));
+}
+
+#[test]
+fn job_3_3_the_record_of_a_collection_says_its_job() {
+    const JOB: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
+    let (store, log) = common::new_log();
+    for target in [None, Some(JOB.to_owned())] {
+        block_on(log.record(&AuditEvent::RequestStart(Box::new(RequestStart {
+            context: context(1),
+            pinned: None,
+            asked: Some(Asked {
+                metrics: vec!["energy".to_owned()],
+                dimensions: Vec::new(),
+                filters: Vec::new(),
+                form: Form::Query,
+                target,
+            }),
+            plan: None,
+            sealed: None,
+        }))))
+        .unwrap();
+    }
+    let records = check_chain(&store, &log);
+    assert_eq!(records[1]["asked"].get("target"), None);
+    assert_eq!(records[2]["asked"]["target"], JOB);
 }

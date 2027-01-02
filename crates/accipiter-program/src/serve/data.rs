@@ -35,7 +35,6 @@ use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
 use accipiter_storage::places::{Place, Places, StorageCode};
 use accipiter_storage::receipts::DurableReceipts;
-use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, StoreReadiness};
 
@@ -45,6 +44,7 @@ use super::clock::ReplicaClock;
 use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
+use super::jobs::Kept;
 use super::keys::ReadKeys;
 use super::limits::{CircuitRecords, limits};
 use super::pool::executors;
@@ -53,7 +53,7 @@ use super::quota::{ReplicaQuota, start_quota};
 use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::usage::{ReplicaUsage, start_usage};
-use crate::configuration::{CacheConfiguration, StartupSettings};
+use crate::configuration::{CacheConfiguration, KeptConfiguration, StartupSettings};
 use crate::telemetry::metrics::SealingMetrics;
 pub use opening::open_places;
 pub(super) use receipt_key::{ReplicaReceipts, receipts};
@@ -68,6 +68,8 @@ pub struct DataPath {
     pub components: DataComponents,
     /// The result cache.
     pub(super) cache: KeptCache,
+    /// What is kept of the requests in the work place.
+    pub(super) kept: Kept,
     /// The executors over the worker processes, one for each lane.
     pub workers: Vec<Arc<PoolExecutor>>,
     /// The records of the circuit breakers, which a stop waits for (LIM-9.6).
@@ -115,6 +117,8 @@ pub struct DataInputs<'a> {
     pub discover: DiscoverInputs,
     /// The result cache (CCH-11.1).
     pub cache: CacheConfiguration,
+    /// What is kept of the requests in the work place (JOB-1.6, API-6.4).
+    pub kept: KeptConfiguration,
 }
 
 /// The components of the data request path over `inputs`, with the sealer of the audit log,
@@ -126,13 +130,13 @@ pub struct DataInputs<'a> {
 /// start, its forwarding
 /// cannot start or the worker processes cannot start.
 pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, ServeFailure> {
-    let clock = inputs.clock.shared();
-    let durable = inputs.places.durable();
+    let (clock, durable) = (inputs.clock.shared(), inputs.places.durable());
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
     let (cache, catalog) = adopted_with_cache(&mut inputs, &registry, &audit, &clock).await;
-    let ((receipts, keys, sealer, owner_key, cache_key), (audit_reader, history)) =
+    let ((receipts, mut keys, sealer, owner_key, cache_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
+    let kept = Kept::start(&inputs, &owner_key, &mut keys, &clock)?;
     let executors = executors(&inputs, &clock)?;
     let sources = SessionSources::of(&inputs, keys, catalog, &registry, &clock).await;
     let usage = start_usage(inputs.places, &clock, &audit);
@@ -152,11 +156,11 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         discover,
         executors: offered(&executors.lanes),
         receipts: Arc::clone(&receipts) as Arc<dyn ReceiptIssuer>,
-        kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
-        statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
+        kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key)),
+        statuses: kept.statuses(),
         sessions: session_service(inputs.sessions, sources).await?,
-        business_time_zone: inputs.startup.business_time_zone.clone(),
-        audit_retention_days: inputs.startup.audit_retention_days,
+        business_time_zone: startup.business_time_zone.clone(),
+        audit_retention_days: startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, executors.ready),
         audit_reader,
         usage: usage.clone(),
@@ -165,6 +169,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     Ok(DataPath {
         components,
         cache,
+        kept,
         workers: executors.lanes,
         circuits,
         sealer,

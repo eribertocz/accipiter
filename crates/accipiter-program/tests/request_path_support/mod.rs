@@ -408,7 +408,7 @@ pub fn query_path_with(
             audit: Arc::new(audit),
             audit_reader: crate::common::audit_reader(places),
             kept_receipts: crate::common::kept_receipts(places.durable()),
-            statuses: crate::common::statuses(places.durable()),
+            statuses: crate::common::statuses(places.work()),
             sessions: Arc::new(crate::common::NoSessions),
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

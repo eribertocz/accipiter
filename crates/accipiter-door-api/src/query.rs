@@ -14,25 +14,22 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
+use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_contracts::stage_one::LaterField;
 use accipiter_core::{Identity, QueryPath, Received};
 use accipiter_functions::RequestBody;
 use accipiter_functions::query::read_request;
 use accipiter_http::accept::accepts;
 use accipiter_http::responses::{document_response, internal};
-use axum::http::{HeaderMap, HeaderName};
+use axum::http::HeaderMap;
 use axum::response::Response;
-use serde_json::{Map, Value};
 
 use crate::accept::media_type;
 use crate::delivery::{Delivered, deliver};
+use crate::idempotency::take_key;
 use crate::sessions::header_ticket;
 
-/// The header of API-3.2.
-const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
-
-/// A query whose caller is identified and holds the scope `query`.
+/// A query, or a request about a job, whose caller is identified and holds its scopes.
 pub(crate) struct QueryCall<'a> {
     /// The data request path.
     pub(crate) path: &'a Arc<QueryPath>,
@@ -44,33 +41,46 @@ pub(crate) struct QueryCall<'a> {
     pub(crate) headers: &'a HeaderMap,
     /// Its body.
     pub(crate) body: RequestBody<'a>,
+    /// The bytes of an `arrow` result held before the first one leaves (API-3.5).
+    pub(crate) held_bytes: usize,
+}
+
+impl QueryCall<'_> {
+    /// Stage 1 of the request, and its `Idempotency-Key` header (REC-2.3, API-3.2).
+    pub(crate) fn read(&self) -> Result<Request, AccipiterError> {
+        let request_id = self.received.request_id;
+        self.path.read_request(self.received, || {
+            let read = read_request(header_ticket(self.headers), self.body);
+            let mut request = read.map_err(|rejection| rejection.error(request_id))?;
+            take_key(self.headers, &mut request, request_id)?;
+            Ok(request)
+        })
+    }
+
+    /// The problem of `error`, recorded in the audit log as the end of the request (REC-11.1).
+    pub(crate) async fn refuse(&self, error: AccipiterError) -> Response {
+        let Ok(document) = error.document() else {
+            return internal();
+        };
+        self.path
+            .record_rejected(self.received, Some(self.identity), &document)
+            .await;
+        document_response(&document)
+    }
 }
 
 /// The answer to `call`: the result in its format, or the problem of the first check or stage
 /// that fails.
 pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
-    let request_id = call.received.request_id;
-    let checked = call.path.read_request(call.received, || {
-        read_request(header_ticket(call.headers), call.body)
-    });
-    let request = match checked {
+    let request = match call.read() {
         Ok(request) => request,
-        Err(rejection) => {
-            return refuse(call, rejection.error(request_id), rejection.additional()).await;
-        }
+        Err(error) => return call.refuse(error).await,
     };
-    if call.headers.contains_key(IDEMPOTENCY_KEY) {
-        let field = LaterField::IdempotencyKey;
-        let mut members = Map::new();
-        members.insert("operation".to_owned(), Value::from("query"));
-        members.insert("available_in".to_owned(), Value::from(field.available_in()));
-        let error = AccipiterError::new(ErrorCode::NotYetAvailable, request_id);
-        return refuse(call, error, members).await;
-    }
     let format = request.result_format.unwrap_or(ResultFormat::Arrow);
     if !accepts(call.headers, media_type(format)) {
-        let error = AccipiterError::new(ErrorCode::ApiNotAcceptable, request_id);
-        return refuse(call, error, Map::new()).await;
+        let code = ErrorCode::ApiNotAcceptable;
+        let error = AccipiterError::new(code, call.received.request_id);
+        return call.refuse(error).await;
     }
     match call
         .path
@@ -83,26 +93,10 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
                 identity: call.identity.clone(),
                 format,
                 values_limit: None,
+                held_bytes: call.held_bytes,
             };
             deliver(delivered, stream).await
         }
         Err(document) => document_response(&document),
     }
-}
-
-/// The problem of `error` with the members `additional`, recorded in the audit log as the end
-/// of the request (REC-11.1).
-async fn refuse(
-    call: &QueryCall<'_>,
-    error: AccipiterError,
-    additional: Map<String, Value>,
-) -> Response {
-    let Ok(mut document) = error.document() else {
-        return internal();
-    };
-    document.additional.extend(additional);
-    call.path
-        .record_rejected(call.received, Some(call.identity), &document)
-        .await;
-    document_response(&document)
 }

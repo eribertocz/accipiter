@@ -58,7 +58,7 @@ impl Door {
         let (components, data) = Data::new(clock.clone());
         let path = QueryPath::new(path, components).with_client_limits(limits);
         let path = Arc::new(path.with_cache_administration(data.cache.clone()));
-        let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
+        let switch = DoorSwitch::On(Box::new(settings(mode, "127.0.0.1:0".parse().unwrap())));
         let door = start(switch, path).await.unwrap().unwrap();
         let (connections, accepted) = mpsc::unbounded_channel();
         tokio::spawn(door.serve_from(Connections(Mutex::new(accepted))));

@@ -1,5 +1,5 @@
-//! The status of a request and its cancellation, as any replica answers them from the durable
-//! store (API-6.1, API-6.2, API-6.4, ERR-1.7).
+//! The status of a request and its cancellation, as any replica answers them from the work
+//! place (API-6.1, API-6.2, API-6.4, ERR-1.7).
 
 use std::time::Duration;
 
@@ -12,9 +12,9 @@ use accipiter_ports::{
 
 use super::{AdminReceived, QueryPath, RequestPlace, failures};
 
-/// How long the status of a request is answered after it ends: 15 minutes **[Default]**
-/// (API-6.4).
-pub const STATUS_RETENTION: Duration = Duration::from_mins(15);
+/// How long the status of a request is answered after it ends, unless the installation says
+/// otherwise: 15 minutes **[Default]** (API-6.4).
+pub const DEFAULT_STATUS_RETENTION: Duration = Duration::from_mins(15);
 
 /// The answer to a cancellation (API-6.2).
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +26,14 @@ pub enum CancelAnswer {
 }
 
 impl QueryPath {
+    /// The same path, which answers for a request until `retention` after its end,
+    /// `request_status_ttl_seconds` of the configuration (API-6.4).
+    #[must_use]
+    pub const fn with_status_retention(mut self, retention: Duration) -> Self {
+        self.status_retention = retention;
+        self
+    }
+
     /// The status of the request `requested`, a `request_id` as the client wrote it, when
     /// `identity` made it; answering `reading`, the request that asks for it (API-6.1).
     ///
@@ -103,20 +111,20 @@ impl QueryPath {
             .map_err(|error| Box::new(failures::code(error.code(), reading)))?
             .ok_or_else(|| not_found(reading))?;
         match found.status.state.ended_at() {
-            Some(ended) if expired(ended, self.components.clock.now_utc()) => {
-                Err(not_found(reading))
-            }
+            Some(ended) if self.is_past_retention(ended) => Err(not_found(reading)),
             _ => Ok(found),
         }
     }
-}
 
-/// Whether a request that ended at `ended` is past its retention at `now` (API-6.4).
-fn expired(ended: UtcTimestamp, now: UtcTimestamp) -> bool {
-    let retention = i128::try_from(STATUS_RETENTION.as_nanos()).unwrap_or(i128::MAX);
-    now.unix_nanoseconds()
-        .saturating_sub(ended.unix_nanoseconds())
-        >= retention
+    /// Whether a request that ended at `ended` is past its retention now (API-6.4).
+    fn is_past_retention(&self, ended: UtcTimestamp) -> bool {
+        let retention = i128::try_from(self.status_retention.as_nanos()).unwrap_or(i128::MAX);
+        let now = self.components.clock.now_utc();
+        let passed = now
+            .unix_nanoseconds()
+            .saturating_sub(ended.unix_nanoseconds());
+        passed >= retention
+    }
 }
 
 /// `ACC_REC_REQUEST_NOT_FOUND`, answering `reading`.

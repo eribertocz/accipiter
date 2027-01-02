@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Lane;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
@@ -85,8 +86,16 @@ pub(super) fn pinned(facts: &PinnedFacts) -> Pinned {
 /// What was asked: the metrics and dimensions by name, and `filters`, the members the compiler
 /// gave for the plan, already masked; Accipiter never parses the filter expression itself
 /// (PRI-5, AUD-4.11, AUD-4.12).
-pub(super) fn asked(facts: &PlanFacts, filters: &[AskedFilter], form: Form) -> Asked {
+///
+/// `target` is the job whose result is collected, if it is (JOB-3.3).
+pub(super) fn asked(
+    facts: &PlanFacts,
+    filters: &[AskedFilter],
+    form: Form,
+    target: Option<RequestId>,
+) -> Asked {
     Asked {
+        target: target.map(|job_id| job_id.to_string()),
         metrics: facts.metrics.clone(),
         dimensions: facts.dimensions.clone(),
         filters: filters.to_vec(),

@@ -45,7 +45,7 @@ fn in_two_places(bytes: &[u8], checked: Result<Request, Rejection>) -> Result<Re
         return checked;
     }
     let later = match &checked {
-        Ok(_) | Err(Rejection::QueryOrSql | Rejection::NotYetAvailable(_)) => true,
+        Ok(_) | Err(Rejection::QueryOrSql) => true,
         Err(Rejection::Malformed { location }) => AFTER_SESSION.contains(&location.as_str()),
         Err(Rejection::TooLarge) => false,
     };

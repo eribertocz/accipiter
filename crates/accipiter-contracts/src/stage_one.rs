@@ -3,7 +3,7 @@
 //! [`check_request`] takes the raw bytes of a request and returns its [`Request`], or the
 //! [`Rejection`] of the first check of REC-2.3 that fails, in this order: size, a JSON object in
 //! UTF-8, `contract` then `contract_version`, unknown fields, the type and form of each known
-//! field, exactly one of `query` and `sql`, and fields of later versions.
+//! field, and exactly one of `query` and `sql`.
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -18,9 +18,6 @@ use crate::version::ContractVersion;
 
 /// The only `contract_version` of `accipiter.request` that 0.3.0 publishes (REC-2.3 step 3).
 const ACCEPTED_CONTRACT_VERSION: &str = "1.0.0";
-
-/// The `operationId` named by `ACC_NOT_YET_AVAILABLE` on a field of a later version (API-2.11).
-const OPERATION: &str = "query";
 
 /// The fields of `accipiter.request`, in the order of `spec/contracts/request.md`.
 const KNOWN_FIELDS: [&str; 10] = [
@@ -63,35 +60,6 @@ impl Default for RequestSizeLimit {
     }
 }
 
-/// A field that a later version brings into work (REC-2.3 step 7). `session` is read from 0.4.0
-/// (REC-5.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LaterField {
-    /// `idempotency_key`.
-    IdempotencyKey,
-    /// `allow_background` set to `true`.
-    AllowBackground,
-}
-
-impl LaterField {
-    /// The name of the field in the request.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::IdempotencyKey => "idempotency_key",
-            Self::AllowBackground => "allow_background",
-        }
-    }
-
-    /// The version that adds the field: `available_in` of the error document (API-2.11).
-    #[must_use]
-    pub const fn available_in(self) -> &'static str {
-        match self {
-            Self::IdempotencyKey | Self::AllowBackground => "0.11.0",
-        }
-    }
-}
-
 /// The first check of REC-2.3 that a request fails.
 ///
 /// No variant carries any value of the request (ENG-3.10); `location` names a member only.
@@ -106,8 +74,6 @@ pub enum Rejection {
     },
     /// Not exactly one of `query` and `sql` (REC-2.2): `ACC_REC_QUERY_OR_SQL`, `location` `""`.
     QueryOrSql,
-    /// A field of a later version: `ACC_NOT_YET_AVAILABLE` on that field.
-    NotYetAvailable(LaterField),
 }
 
 impl Rejection {
@@ -118,7 +84,6 @@ impl Rejection {
             Self::TooLarge => ErrorCode::RecRequestTooLarge,
             Self::Malformed { .. } => ErrorCode::RecRequestMalformed,
             Self::QueryOrSql => ErrorCode::RecQueryOrSql,
-            Self::NotYetAvailable(_) => ErrorCode::NotYetAvailable,
         }
     }
 
@@ -130,24 +95,10 @@ impl Rejection {
             Self::TooLarge => None,
             Self::Malformed { location } => Some(location.clone()),
             Self::QueryOrSql => Some(String::new()),
-            Self::NotYetAvailable(field) => Some(pointer(field.name())),
         }
     }
 
-    /// The additional members of the error document: `operation` and `available_in` for a
-    /// field of a later version (API-2.11), none otherwise.
-    #[must_use]
-    pub fn additional(&self) -> Map<String, Value> {
-        let mut members = Map::new();
-        if let Self::NotYetAvailable(field) = self {
-            members.insert("operation".to_owned(), Value::from(OPERATION));
-            members.insert("available_in".to_owned(), Value::from(field.available_in()));
-        }
-        members
-    }
-
-    /// The error of the rejection for the request `request_id`, with its `location`. Its
-    /// document takes the members of [`Rejection::additional`] besides.
+    /// The error of the rejection for the request `request_id`, with its `location`.
     #[must_use]
     pub fn error(&self, request_id: RequestId) -> AccipiterError {
         let error = AccipiterError::new(self.code(), request_id);
@@ -179,16 +130,6 @@ pub fn check_request(bytes: &[u8], limit: RequestSizeLimit) -> Result<Request, R
         (None, Some(sql)) => RequestForm::Sql(sql),
         _ => return Err(Rejection::QueryOrSql),
     };
-    let later = [
-        (fields.idempotency_key.is_some(), LaterField::IdempotencyKey),
-        (
-            fields.allow_background == Some(true),
-            LaterField::AllowBackground,
-        ),
-    ];
-    if let Some((_, field)) = later.into_iter().find(|(present, _)| *present) {
-        return Err(Rejection::NotYetAvailable(field));
-    }
     Ok(Request {
         contract: RequestContract,
         contract_version: ContractVersion::fixed(ACCEPTED_CONTRACT_VERSION),

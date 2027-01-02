@@ -2,6 +2,7 @@
 //! receipt, record the end and respond (REC-7, REC-8, REC-9, REC-11, REC-12), keeping the status
 //! of the request and watching its cancellation mark (API-6.1, API-6.2).
 
+mod collected;
 mod ending;
 mod obtaining;
 mod overflow;
@@ -19,13 +20,14 @@ use accipiter_ports::{RequestOutcome, ResultFingerprinter, Spools};
 
 use super::admission::{Admitted, Started};
 use super::deliveries::DeliveryInProgress;
+use super::jobs::{Departure, Jobs, Moved};
 use super::outlet::{Outlet, outlet};
 use super::progress::Progress;
 use super::sharing::Sharing;
 use super::stream::{ResultColumns, ResultStream};
 use super::withdrawal::Withdrawal;
 use super::{DataComponents, failures, records};
-use ending::{cancelled, complete, end, failed};
+use ending::{complete, end, failed, withdrawn};
 use obtaining::{Obtaining, Stopped};
 use passage::{InUse, Passage};
 use watch::MarkWatch;
@@ -35,6 +37,8 @@ use watch::MarkWatch;
 pub(super) struct Shared {
     pub(super) components: Arc<DataComponents>,
     pub(super) sharing: Arc<Sharing>,
+    /// The jobs, if the installation offers them.
+    pub(super) jobs: Option<Arc<Jobs>>,
     /// Where the batches a client does not take in time wait (LIM-7.1). Without it, they wait for
     /// the client in memory, and so does the execution.
     pub(super) spools: Option<Arc<dyn Spools>>,
@@ -52,6 +56,7 @@ pub(super) fn start(
 ) -> ResultStream {
     let (outlet, inlet) = outlet();
     let withdrawal = Withdrawal::default();
+    let departure = Departure::default();
     let columns = ResultColumns::new(started.admitted.plan.facts.result_schema.clone());
     let stream = ResultStream::new(
         started.admitted.received.request_id,
@@ -59,11 +64,13 @@ pub(super) fn start(
         inlet,
         withdrawal.clone(),
         started.admitted.received.dropped.clone(),
+        departure.clone(),
     );
     let output = Output {
         outlet,
         columns,
         withdrawal,
+        departure,
     };
     tokio::spawn(async move {
         let in_use = deliver(&shared, started, progress, &output).await;
@@ -73,11 +80,13 @@ pub(super) fn start(
     stream
 }
 
-/// Where a delivery writes: the items of its stream and its columns; and its withdrawal.
+/// Where a delivery writes: the items of its stream and its columns; its withdrawal, and whether
+/// its answer left.
 struct Output {
     outlet: Outlet,
     columns: ResultColumns,
     withdrawal: Withdrawal,
+    departure: Departure,
 }
 
 /// Delivers `started` to its end; returns the memory of the cache its client may still read.
@@ -91,6 +100,7 @@ async fn deliver(
         admitted,
         fingerprinter,
         slot,
+        hold,
     } = started;
     let watch = MarkWatch::start(
         Arc::clone(&shared.components.statuses),
@@ -100,16 +110,23 @@ async fn deliver(
     let run = Run {
         components: &shared.components,
         sharing: &shared.sharing,
+        jobs: shared.jobs.as_deref(),
         spools: shared.spools.as_ref(),
         grace: shared.grace,
         outlet: &output.outlet,
         withdrawal: &output.withdrawal,
+        departure: &output.departure,
     };
     let mut attempt = (admitted, fingerprinter);
     let (final_outcome, in_use) = loop {
         let (admitted, fingerprinter) = attempt;
         match run.attempt(admitted, fingerprinter, &mut progress).await {
             Attempted::Ended(outcome, in_use) => break (outcome, in_use),
+            Attempted::Moved(job) => {
+                hold.became(&job).await;
+                output.outlet.moved(job).await;
+                return InUse::default();
+            }
             Attempted::Expired(previous) => {
                 match retry::readmit(&shared.components, &previous, &output.outlet).await {
                     Ok(next) => {
@@ -124,6 +141,7 @@ async fn deliver(
     };
     watch.stop();
     drop(slot);
+    hold.ended(&final_outcome).await;
     progress.end(final_outcome).await;
     in_use
 }
@@ -135,16 +153,21 @@ enum Attempted {
     /// The attempt ended with `ACC_EXD_VERSION_EXPIRED`, its end record is written, and the
     /// request is retried once (SES-7.5).
     Expired(Box<Admitted>),
+    /// The attempt ended with the timeout of its lane, its end record is written, and the request
+    /// became this job (JOB-4.3a).
+    Moved(Moved),
 }
 
 /// What every attempt of one delivery shares.
 struct Run<'a> {
     components: &'a Arc<DataComponents>,
     sharing: &'a Arc<Sharing>,
+    jobs: Option<&'a Jobs>,
     spools: Option<&'a Arc<dyn Spools>>,
     grace: Duration,
     outlet: &'a Outlet,
     withdrawal: &'a Withdrawal,
+    departure: &'a Departure,
 }
 
 impl Run<'_> {
@@ -167,6 +190,15 @@ impl Run<'_> {
         };
         let result = obtaining.result(fingerprinter).await;
         passage.delete_spool().await;
+        if let (Err(Stopped::Failed(failure)), Some(jobs)) = (&result, self.jobs)
+            && let Some(job) = jobs
+                .moved(&started, failure, self.departure, progress)
+                .await
+        {
+            let status = records::error_status(&failure.document(request_id));
+            let _ = components.audit.record(&end(&started, status, None)).await;
+            return Attempted::Moved(job);
+        }
         let outcome = match result {
             Ok(obtained) => complete(components, &started, &obtained, outlet).await,
             Err(Stopped::Failed(failure)) => {
@@ -183,7 +215,7 @@ impl Run<'_> {
                 }
             }
             Err(Stopped::Withdrawn) => {
-                cancelled(components, &started, self.withdrawal.by(), outlet).await
+                withdrawn(components, &started, self.withdrawal, outlet).await
             }
         };
         Attempted::Ended(outcome, passage.into_in_use())

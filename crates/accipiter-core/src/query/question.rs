@@ -9,10 +9,14 @@ use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::{RequestId, SessionTicket};
-use accipiter_ports::{Identity, RequestContext, ValuesAsked, ValuesRefusal};
+use accipiter_ports::{
+    Identity, PlanFacts, RequestContext, StoredResult, ValuesAsked, ValuesRefusal,
+};
 use serde_json::Map;
 
+use super::compiling::Compiled;
 use super::description::describe;
+use super::idempotency::{Entry, Joined};
 use super::pinning::{self, Pin};
 use super::refusal::Refusal;
 use super::{DataComponents, Received, failures};
@@ -22,10 +26,27 @@ use super::{DataComponents, Received, failures};
 pub(super) enum Question {
     /// The request of a client, compiled as it came (REC-6.1).
     Client(Arc<Request>),
+    /// That of a client which is the first with its idempotency key: those of this replica that
+    /// come after share its execution (REC-10.3a).
+    First(Arc<Request>, Arc<Entry>),
+    /// That of a client which came with the key of a request that runs, over what that one pinned.
+    Joined(Arc<Request>, Box<Joined>),
+    /// That of a job, over what it pinned when it was created (JOB-1.2).
+    Pinned(Arc<Request>, Arc<Pin>),
+    /// That of a job whose stored result is collected (JOB-3.2).
+    Stored(Arc<Request>, Arc<Pin>, Arc<CollectedJob>),
     /// The values of a field, over the model each attempt pins.
     Values(Arc<FieldValues>),
     /// A list of values of a search by value, over what the search pinned (DIS-9.4a).
     List(Arc<ValueList>),
+}
+
+/// The stored result that a request collects.
+pub(super) struct CollectedJob {
+    /// Its job.
+    pub(super) job_id: RequestId,
+    /// The result.
+    pub(super) result: StoredResult,
 }
 
 /// A list of values, as a search by value reads it.
@@ -80,20 +101,91 @@ impl Question {
         context: &mut RequestContext,
     ) -> Result<Pin, Refusal> {
         let request = match self {
-            Self::Client(request) => request,
+            Self::Client(request) | Self::First(request, _) => request,
             Self::Values(values) => &values.unwritten,
-            Self::List(list) => {
-                context.session_id.clone_from(&list.pin.facts.session_id);
-                return Ok(list.pin.clone());
+            Self::Joined(_, joined) => return Ok(already_pinned(&joined.pin, context)),
+            Self::Pinned(_, pin) | Self::Stored(_, pin, _) => {
+                return Ok(already_pinned(pin, context));
             }
+            Self::List(list) => return Ok(already_pinned(&list.pin, context)),
         };
-        pinning::pin(components, identity, request, received, context).await
+        let pin = pinning::pin(components, identity, request, received, context).await?;
+        if let Self::First(_, entry) = self {
+            entry.pinned(pin.clone());
+        }
+        Ok(pin)
     }
 
     /// Whether it may be asked again over a more recent state (SES-7.5): a list may not, because
-    /// all those of a search are over the same one (DIS-9.4a).
+    /// all those of a search are over the same one (DIS-9.4a), nor a job, which keeps what it
+    /// pinned (JOB-1.2).
     pub(super) const fn follows_the_current_state(&self) -> bool {
-        !matches!(self, Self::List(_))
+        !matches!(self, Self::List(_) | Self::Pinned(..) | Self::Stored(..))
+    }
+
+    /// The question of the retry, over the state that is current then (SES-7.5).
+    pub(super) fn again(&self) -> Self {
+        match self {
+            Self::First(request, _) | Self::Joined(request, _) => Self::Client(Arc::clone(request)),
+            question => question.clone(),
+        }
+    }
+
+    /// The request of a client that waits for its result.
+    pub(super) fn asked(&self) -> Option<&Request> {
+        match self {
+            Self::Client(request) | Self::First(request, _) | Self::Joined(request, _) => {
+                Some(request)
+            }
+            Self::Pinned(..) | Self::Stored(..) | Self::Values(_) | Self::List(_) => None,
+        }
+    }
+
+    /// The first request with the same idempotency key, when it is another.
+    pub(super) fn joined(&self) -> Option<&Joined> {
+        match self {
+            Self::Joined(_, joined) => Some(joined),
+            _ => None,
+        }
+    }
+
+    /// What the execution of the requests with its idempotency key is found by, if it has one.
+    pub(super) fn shared_as(&self) -> Option<&str> {
+        match self {
+            Self::First(_, entry) => Some(entry.shared_as()),
+            Self::Joined(_, joined) => Some(joined.entry.shared_as()),
+            _ => None,
+        }
+    }
+
+    /// The stored result that it collects, if it does.
+    pub(super) fn collected(&self) -> Option<&Arc<CollectedJob>> {
+        match self {
+            Self::Stored(_, _, collected) => Some(collected),
+            _ => None,
+        }
+    }
+
+    /// What `compiled` gives for it: a collection whose permissions no longer compile the request
+    /// of the job, or compile another plan, is refused (JOB-3.2).
+    ///
+    /// # Errors
+    ///
+    /// That refusal, and the one of `compiled`.
+    pub(super) fn checked(
+        &self,
+        compiled: Result<Compiled, Refusal>,
+        request_id: RequestId,
+    ) -> Result<Compiled, Refusal> {
+        let Some(collected) = self.collected() else {
+            return compiled;
+        };
+        let same = |facts: &PlanFacts| facts.cache_key == collected.result.cache_key;
+        match compiled {
+            Ok(compiled) if same(&compiled.plan.facts) => Ok(compiled),
+            Err(refusal) if refusal.document.diagnostics.is_none() => Err(refusal),
+            _ => Err(failures::code(ErrorCode::JobPermissionsChanged, request_id).into()),
+        }
     }
 
     /// The request that is compiled and recorded, over `pinned`.
@@ -111,7 +203,11 @@ impl Question {
         request_id: RequestId,
     ) -> Result<Arc<Request>, Refusal> {
         let values = match self {
-            Self::Client(request) => return Ok(Arc::clone(request)),
+            Self::Client(request)
+            | Self::First(request, _)
+            | Self::Joined(request, _)
+            | Self::Pinned(request, _)
+            | Self::Stored(request, _, _) => return Ok(Arc::clone(request)),
             Self::List(list) => return Ok(Arc::clone(&list.request)),
             Self::Values(values) => values,
         };
@@ -128,6 +224,12 @@ impl Question {
             ..values.unwritten.clone()
         }))
     }
+}
+
+/// `pin`, which was read before the request: `context` carries its session.
+fn already_pinned(pin: &Pin, context: &mut RequestContext) -> Pin {
+    context.session_id.clone_from(&pin.facts.session_id);
+    pin.clone()
 }
 
 /// The error of a question that was not written.

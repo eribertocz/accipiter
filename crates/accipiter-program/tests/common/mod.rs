@@ -437,12 +437,12 @@ pub fn kept_receipts(
     ))
 }
 
-/// The statuses of the requests kept in `durable`, read with [`owner`] (API-6.1, OPS-2.14).
+/// The statuses of the requests kept in the work place, read with [`owner`] (API-6.1, OPS-2.14).
 pub fn statuses(
-    durable: &'static accipiter_storage::places::Place,
+    work: &'static accipiter_storage::places::WorkPlace,
 ) -> std::sync::Arc<dyn accipiter_ports::RequestStatuses> {
-    std::sync::Arc::new(accipiter_storage::requests::DurableRequestStatuses::new(
-        durable,
+    std::sync::Arc::new(accipiter_storage::requests::WorkRequestStatuses::new(
+        work,
         owner(),
     ))
 }

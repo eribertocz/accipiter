@@ -59,6 +59,7 @@ pub(super) fn doors(
         allowed_origins,
         metadata,
         tls,
+        held_bytes,
         mcp,
     } = *door;
     let api = ApiDoorSettings {
@@ -66,6 +67,7 @@ pub(super) fn doors(
         allowed_origins,
         transport: transport(tls, secrets, ServeFailure::TlsCertificate)?,
         metadata,
+        held_bytes,
     };
     let mcp_certificate = match &mcp {
         Some(mcp) if mcp.owns_tls => ServeFailure::McpTlsCertificate,
@@ -82,7 +84,7 @@ pub(super) fn doors(
         }))
     });
     Ok(Doors {
-        api: DoorSwitch::On(api),
+        api: DoorSwitch::On(Box::new(api)),
         mcp: mcp.transpose()?,
         mcp_certificate,
     })

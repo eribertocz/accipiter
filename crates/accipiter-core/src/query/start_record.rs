@@ -1,5 +1,6 @@
 //! The start record of a data request, written before anything executes (REC-11.2).
 
+use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     AskedFilter, AuditEvent, CompiledPlan, Form, Identity, RecordPosition, RequestContext,
@@ -18,6 +19,8 @@ pub(super) struct Start<'a> {
     pub(super) pinned: &'a PinnedFacts,
     pub(super) plan: &'a CompiledPlan,
     pub(super) filters: &'a [AskedFilter],
+    /// The job whose stored result the request collects, if it does.
+    pub(super) collected: Option<RequestId>,
 }
 
 /// The start record: the identity, the session of the ticket if any, the request and what was
@@ -38,6 +41,7 @@ pub(super) async fn record_start(
             &start.plan.facts,
             start.filters,
             form_of(&start.request.form),
+            start.collected,
         )),
         plan: Some(records::plan(&start.plan.facts)),
         sealed: Some(sealed),

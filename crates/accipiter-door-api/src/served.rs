@@ -5,7 +5,7 @@
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
 //! summary; from 0.7.0, the functions over the catalog of a user, the values of a field and
 //! the search over them, the freshness, the capabilities and the explanation of a question; from
-//! 0.8.0, the usage and the purge of the result cache; from 0.9.0, the status of the replica.
+//! 0.8.0, the usage and the purge of the result cache; from 0.9.0, the status of the replica; from 0.11.0, the jobs.
 
 use accipiter_core::{Identity, Scope};
 
@@ -16,6 +16,16 @@ use crate::route::{Method, Route};
 pub(crate) enum ServedFunction {
     /// `POST /v1/query` (API-3).
     Query,
+    /// `POST /v1/jobs` (JOB-1.1).
+    CreateJob,
+    /// `GET /v1/jobs` (JOB-2.6).
+    ListJobs,
+    /// `GET /v1/jobs/{id}` (JOB-2.4).
+    JobStatus,
+    /// `DELETE /v1/jobs/{id}` (JOB-2.7).
+    CancelJob,
+    /// `GET /v1/jobs/{id}/result` (JOB-3.1).
+    JobResult,
     /// `GET /v1/requests/{id}` (API-6.1).
     RequestStatus,
     /// `DELETE /v1/requests/{id}` (API-6.2).
@@ -95,6 +105,11 @@ impl ServedFunction {
     pub(crate) fn of(route: Route) -> Option<Self> {
         match (route.method(), route.path().as_str()) {
             (Method::Post, "/v1/query") => Some(Self::Query),
+            (Method::Post, "/v1/jobs") => Some(Self::CreateJob),
+            (Method::Get, "/v1/jobs") => Some(Self::ListJobs),
+            (Method::Get, "/v1/jobs/{id}") => Some(Self::JobStatus),
+            (Method::Delete, "/v1/jobs/{id}") => Some(Self::CancelJob),
+            (Method::Get, "/v1/jobs/{id}/result") => Some(Self::JobResult),
             (Method::Get, "/v1/requests/{id}") => Some(Self::RequestStatus),
             (Method::Delete, "/v1/requests/{id}") => Some(Self::CancelRequest),
             (Method::Get, "/v1/receipts/{id}") => Some(Self::Receipt),
@@ -133,6 +148,18 @@ impl ServedFunction {
             (Method::Post, "/v1/explain") => Some(Self::Explain),
             _ => None,
         }
+    }
+
+    /// Whether it is a function of the jobs that delivers no data and has no record of its own
+    /// (JOB-1.2a).
+    pub(crate) const fn is_job_reading(self) -> bool {
+        matches!(self, Self::ListJobs | Self::JobStatus | Self::CancelJob)
+    }
+
+    /// Whether it is a function of the jobs, which an installation without them does not offer
+    /// (JOB-1.6).
+    pub(crate) const fn is_job(self) -> bool {
+        self.is_job_reading() || matches!(self, Self::CreateJob | Self::JobResult)
     }
 
     /// Whether it is a session function, whose one end record the core writes (AUD-2.5).
@@ -231,6 +258,7 @@ impl ServedFunction {
         matches!(
             self,
             Self::Query
+                | Self::CreateJob
                 | Self::RegisterModel
                 | Self::PurgeCache
                 | Self::OpenSession
