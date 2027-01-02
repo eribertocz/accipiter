@@ -7,6 +7,7 @@
 //!   model is kept.
 //! - [`catalog`]: the time of the first page of the catalog, made for the request or in memory.
 //! - [`results`]: what the result cache adds to a request: a hit, and a miss with its gathering.
+//! - [`fingerprints`]: what the fingerprint of a result costs for each row.
 //! - [`search`]: the time of a search over the catalog of the model.
 //! - [`load`]: the load test of the release binary (TST-2.10a), which passes or fails.
 //!
@@ -24,6 +25,7 @@
 pub mod catalog;
 pub mod compilation;
 pub mod documents;
+pub mod fingerprints;
 pub mod load;
 pub mod results;
 pub mod search;

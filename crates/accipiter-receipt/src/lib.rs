@@ -8,6 +8,8 @@
 //!   record no receipt is signed and no result may be delivered (RCP-4.7).
 //! - [`ReceiptComponent`]: the receipt component of the request path, over Arrow batches
 //!   (REC-11.4, RCP-1.1).
+//! - [`batch_fingerprinter`]: the fingerprint of a result over its Arrow batches, as that component
+//!   computes it (RCP-3.3b).
 //! - [`receipt_key_set`]: the JWKS document of every recorded key, with the revocations
 //!   of [`record_revocations`] (RCP-4.3, RCP-4.4, RCP-4.6a).
 //! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
@@ -60,7 +62,7 @@ mod verification;
 
 pub use arrow_stream::{StreamUnreadable, stream_has_fingerprint};
 pub use error::ReceiptError;
-pub use issuer::ReceiptComponent;
+pub use issuer::{ReceiptComponent, batch_fingerprinter};
 pub use jws::{ALGORITHM, RECEIPT_TYPE, SESSION_SUMMARY_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::{receipt_key_form, receipt_key_set};
