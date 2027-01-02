@@ -44,7 +44,6 @@
 #![forbid(unsafe_code)]
 
 mod arrow_rows;
-mod arrow_stream;
 mod error;
 pub mod fingerprint;
 mod issuer;
@@ -54,13 +53,13 @@ mod key_set;
 mod logical_type_document;
 mod published;
 mod revocation;
+mod saved_result;
 mod session_summary;
 mod signer;
 mod time;
 mod user_receipt;
 mod verification;
 
-pub use arrow_stream::{FingerprintCheck, StreamUnreadable, check_stream_fingerprint};
 pub use error::ReceiptError;
 pub use issuer::{ReceiptComponent, batch_fingerprinter};
 pub use jws::{ALGORITHM, RECEIPT_TYPE, SESSION_SUMMARY_TYPE};
@@ -68,6 +67,7 @@ pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::{receipt_key_form, receipt_key_set};
 pub use published::PublishedKeys;
 pub use revocation::{Revocation, is_thumbprint, record_revocations};
+pub use saved_result::{FingerprintCheck, StreamUnreadable, check_stream_fingerprint};
 pub use signer::ReceiptSigner;
 pub use user_receipt::{
     ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, ReceiptSession,

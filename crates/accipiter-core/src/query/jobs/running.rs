@@ -17,9 +17,9 @@ use super::super::idempotency::Hold;
 use super::super::outlet::{Completed, Next};
 use super::super::question::Question;
 use super::super::stream::{ResultItem, ResultStream};
-use super::super::withdrawal::Withdrawal;
 use super::super::{QueryPath, failures};
-use super::claim::{Claim, NotWritten};
+use super::claim::Claim;
+use super::renewing::Renewing;
 use super::storing::PartWriter;
 use super::{Jobs, after, background, collection};
 
@@ -318,34 +318,4 @@ struct Parts {
     bytes: u64,
     /// Whether one could not be stored: the rest of the result is dropped.
     failed: bool,
-}
-
-/// Renews the state of a job while it runs, and cancels its execution when this replica lost it
-/// or stops (JOB-2.3a), until it is dropped.
-struct Renewing(tokio::task::JoinHandle<()>);
-
-impl Renewing {
-    fn start(claim: Arc<Claim>, jobs: &Arc<Jobs>, stopper: Withdrawal) -> Self {
-        let every = jobs.settings.times.renew;
-        let mut stopping = jobs.stopping.subscribe();
-        Self(tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    () = tokio::time::sleep(every) => {
-                        if claim.renew().await == Err(NotWritten::Lost) {
-                            break;
-                        }
-                    }
-                    () = async { drop(stopping.wait_for(|stopping| *stopping).await) } => break,
-                }
-            }
-            stopper.fail(ErrorCode::JobInterrupted);
-        }))
-    }
-}
-
-impl Drop for Renewing {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
