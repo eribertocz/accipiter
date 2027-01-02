@@ -28,7 +28,7 @@ import workspace
 
 # The version whose data the upgrade test reads with the branch, and its tag: the last release before
 # the version in progress (ADM-8.3). A new minor version changes it, together with the pinned sums.
-PREVIOUS_VERSION = "0.9.0"
+PREVIOUS_VERSION = "0.10.0"
 PREVIOUS_TAG = f"v{PREVIOUS_VERSION}"
 # This repository's releases; the release assets are public.
 RELEASES = "https://github.com/eribertocz/accipiter/releases/download"
@@ -36,16 +36,16 @@ TIMEOUT_SECONDS = 120
 # The programs of an archive, without the suffix they have on Windows.
 PROGRAMS = ("accipiter", "accipiter-worker")
 # The archive of each platform of TEC-1.5: the suffix of its name and its SHA-256, as
-# `accipiter-0.9.0-sha256sums.txt` of the release lists it.
+# `accipiter-0.10.0-sha256sums.txt` of the release lists it.
 ARCHIVES = {
     "linux-x86-64": (
-        ".tar.gz", "4f5e92caf3bb9f13ac1607a4c4845e7840c0c497d0367cc71baaf18ffd3e0535"),
+        ".tar.gz", "0561d11f07056fbc990d880491005575c11e3e0dd7a1e32c32f3fb2e364ffdef"),
     "macos-x86-64": (
-        ".tar.gz", "0fa84458e756089e35b93b15403196fa8996676651e665d7943cda2627fa8331"),
+        ".tar.gz", "5f1c6d1788f53a279c647acb1e7c34770803c57f6597ed20c60afc6d0af6b8c1"),
     "macos-arm64": (
-        ".tar.gz", "44d4888762f15e45dbc44880f8f3dafe9d7cdefe259ee0c0b6721df886188f8f"),
+        ".tar.gz", "3068a5ad640c57b5b2d2bd6b06b53b4d6587b4470665831493fc656e788ac7ef"),
     "windows-x86-64": (
-        ".zip", "25146f581c0c9caecce4b146dc249d2a1cb1672171db400afb0051411a388b3b"),
+        ".zip", "3f066f10b570963e6fcf8afce2bbaa08d02101ccceb16be5ff3a9afc8d1d5591"),
 }
 HOSTS = {
     ("Linux", "x86_64"): "linux-x86-64",

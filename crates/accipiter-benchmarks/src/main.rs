@@ -2,6 +2,8 @@
 //! The figures depend on the machine and its load: they compare two ways on one machine, and
 //! gate nothing.
 //!
+//! With `fingerprint` it measures only the fingerprint of a result (RCP-3.3b), in a minute or less.
+//!
 //! With `load <program> <example> <directory>` it runs the load test instead (TST-2.10a): the
 //! release program `accipiter`, with `accipiter-worker` beside it, over a publication derived from
 //! the Mergus manifest `example`, in `directory`, which must not exist. It writes
@@ -17,6 +19,7 @@ use std::time::Duration;
 
 use accipiter_benchmarks::catalog::{FirstPage, Found};
 use accipiter_benchmarks::compilation::{SIMULTANEOUS, Workload};
+use accipiter_benchmarks::fingerprints::GeneratedResult;
 use accipiter_benchmarks::load::{self, LoadError};
 use accipiter_benchmarks::results::StoredResults;
 use accipiter_benchmarks::search::{Searched, TYPICAL, elements, most_expensive};
@@ -31,17 +34,21 @@ const PAGES: usize = 200;
 const SEARCHES: usize = 200;
 /// The lookups measured one after the other, each way.
 const LOOKUPS: usize = 200;
+/// The rows of each result whose fingerprint is measured.
+const FINGERPRINT_ROWS: u32 = 1_000_000;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let passed = match arguments[..] {
         [] => measure().is_some(),
+        ["fingerprint"] => written(fingerprints()).is_some(),
         ["load", program, example, directory] => {
             loaded(Path::new(program), Path::new(example), Path::new(directory))
         }
         _ => written(Some(
-            "usage: accipiter-benchmarks [load <program> <example> <directory>]\n".to_owned(),
+            "usage: accipiter-benchmarks [fingerprint | load <program> <example> <directory>]\n"
+                .to_owned(),
         ))
         .is_none(),
     };
@@ -79,6 +86,7 @@ fn measure() -> Option<()> {
     written(search_report(&workload))?;
     written(first_page(&workload))?;
     written(results())?;
+    written(fingerprints())?;
     written(report(&workload).ok())
 }
 
@@ -183,6 +191,24 @@ fn results() -> Option<String> {
             median(results.misses(&clock, LOOKUPS)?)?,
             median(results.copies(&clock, LOOKUPS))?,
             median(results.hits(&clock, LOOKUPS)?)?
+        );
+    }
+    Some(text)
+}
+
+/// The table of the cost of the fingerprint for each row, in microseconds.
+fn fingerprints() -> Option<String> {
+    let clock = SystemClock::new();
+    let mut text =
+        format!("fingerprint over {FINGERPRINT_ROWS} rows, one core (microseconds for each row)\n");
+    for width in [1, 10, 50] {
+        let result = GeneratedResult::of(width)?;
+        let time = result.time_for_each_row(&clock, FINGERPRINT_ROWS)?;
+        // Writing to a string never fails.
+        let _ = writeln!(
+            text,
+            "{width} columns: {:.2}",
+            time.as_secs_f64() * 1_000_000.0
         );
     }
     Some(text)

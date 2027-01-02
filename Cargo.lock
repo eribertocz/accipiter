@@ -27,6 +27,7 @@ dependencies = [
  "accipiter-contracts",
  "accipiter-executor-duckdb",
  "accipiter-ports",
+ "accipiter-receipt",
  "accipiter-semantic",
  "arrow",
  "aws-lc-rs",

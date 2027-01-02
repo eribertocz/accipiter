@@ -131,23 +131,7 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
         &self,
         columns: &[ResultColumn],
     ) -> Result<Box<dyn ResultFingerprinter>, FingerprintFailure> {
-        let columns = columns
-            .iter()
-            .map(|column| {
-                Ok(Column {
-                    name: column.name.clone(),
-                    logical_type: logical_type(&column.logical_type)
-                        .ok_or(FingerprintFailure::ResultSchemaMismatch)?,
-                    nullable: column.nullable,
-                })
-            })
-            .collect::<Result<Vec<_>, FingerprintFailure>>()?;
-        let accumulator =
-            FingerprintAccumulator::new(&columns).map_err(|_| FingerprintFailure::Internal)?;
-        Ok(Box::new(ArrowFingerprinter {
-            columns,
-            accumulator,
-        }))
+        batch_fingerprinter(columns)
     }
 
     fn issue<'a>(
@@ -178,6 +162,34 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
     fn payload(&self, receipt: &SignedReceipt) -> Option<Map<String, Value>> {
         CompactReceipt::parse(receipt.as_str())?.payload()
     }
+}
+
+/// The fingerprint, over Arrow batches, of a result whose plan has `columns` (RCP-3, REC-11.4).
+///
+/// # Errors
+///
+/// [`FingerprintFailure::ResultSchemaMismatch`] when a column has a logical type no result has;
+/// [`FingerprintFailure::Internal`] when a name or the column list is too long to encode.
+pub fn batch_fingerprinter(
+    columns: &[ResultColumn],
+) -> Result<Box<dyn ResultFingerprinter>, FingerprintFailure> {
+    let columns = columns
+        .iter()
+        .map(|column| {
+            Ok(Column {
+                name: column.name.clone(),
+                logical_type: logical_type(&column.logical_type)
+                    .ok_or(FingerprintFailure::ResultSchemaMismatch)?,
+                nullable: column.nullable,
+            })
+        })
+        .collect::<Result<Vec<_>, FingerprintFailure>>()?;
+    let accumulator =
+        FingerprintAccumulator::new(&columns).map_err(|_| FingerprintFailure::Internal)?;
+    Ok(Box::new(ArrowFingerprinter {
+        columns,
+        accumulator,
+    }))
 }
 
 /// The fingerprint of a result whose batches are Arrow batches (RCP-3, REC-11.4).

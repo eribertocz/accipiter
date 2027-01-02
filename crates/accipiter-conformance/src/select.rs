@@ -143,17 +143,17 @@ mod tests {
 
     #[test]
     fn cfs_3_a_path_enters_members_positions_and_signed_documents() {
-        let payload = encode_url(br#"{"result":{"fingerprint":"acc-fp1:ab"}}"#);
+        let payload = encode_url(br#"{"result":{"fingerprint":"acc-fp2:ab"}}"#);
         let document = json!({"receipt": format!("e30.{payload}.c2ln"), "rows": [[1, "x"]]});
         let at = |path| selected(&document, path);
         assert_eq!(
             at("$.receipt.result.fingerprint"),
-            Some(json!("acc-fp1:ab"))
+            Some(json!("acc-fp2:ab"))
         );
         assert_eq!(at("$.rows[0][1]"), Some(json!("x")));
         assert_eq!(at("$"), Some(document.clone()));
         assert_eq!(at("$.rows[1]"), None);
-        let held = json!({"result": {"fingerprint": "acc-fp1:ab"}});
+        let held = json!({"result": {"fingerprint": "acc-fp2:ab"}});
         assert_eq!(payloads(&document), [held]);
         assert!(
             ["ticket", "$ticket", "$..a", "$[x]", "$.a["]

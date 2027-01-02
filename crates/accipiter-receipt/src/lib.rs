@@ -1,6 +1,6 @@
 //! Build, sign and verify receipts; the result fingerprint.
 //!
-//! - [`fingerprint`]: the result fingerprint `acc-fp1` (RCP-3).
+//! - [`fingerprint`]: the result fingerprint `acc-fp2` (RCP-3).
 //! - [`user_receipt`]: the user-level receipt of a result (RCP-1, RCP-2), from
 //!   [`ReceiptInputs`].
 //! - [`ReceiptSigner`]: signs a receipt as a JWS with the one key it holds (RCP-1.5, RCP-4.1),
@@ -8,11 +8,13 @@
 //!   record no receipt is signed and no result may be delivered (RCP-4.7).
 //! - [`ReceiptComponent`]: the receipt component of the request path, over Arrow batches
 //!   (REC-11.4, RCP-1.1).
+//! - [`batch_fingerprinter`]: the fingerprint of a result over its Arrow batches, as that component
+//!   computes it (RCP-3.3b).
 //! - [`receipt_key_set`]: the JWKS document of every recorded key, with the revocations
 //!   of [`record_revocations`] (RCP-4.3, RCP-4.4, RCP-4.6a).
 //! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
 //!   Verify and `accipiter receipt verify` do (RCP-6.2a, RCP-6.3a), and
-//!   [`stream_has_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
+//!   [`check_stream_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
 //! - The session summary (RCP-6.8a): signed by [`ReceiptComponent`] with the receipt key, as a
 //!   JWS of type [`SESSION_SUMMARY_TYPE`].
 //!
@@ -36,7 +38,7 @@
 //!     backward.add_row(std::slice::from_ref(row)).unwrap();
 //! }
 //! assert_eq!(forward.finish(), backward.finish());
-//! assert!(forward.finish().as_str().starts_with("acc-fp1:"));
+//! assert!(forward.finish().as_str().starts_with("acc-fp2:"));
 //! ```
 
 #![forbid(unsafe_code)]
@@ -58,9 +60,9 @@ mod time;
 mod user_receipt;
 mod verification;
 
-pub use arrow_stream::{StreamUnreadable, stream_has_fingerprint};
+pub use arrow_stream::{FingerprintCheck, StreamUnreadable, check_stream_fingerprint};
 pub use error::ReceiptError;
-pub use issuer::ReceiptComponent;
+pub use issuer::{ReceiptComponent, batch_fingerprinter};
 pub use jws::{ALGORITHM, RECEIPT_TYPE, SESSION_SUMMARY_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::{receipt_key_form, receipt_key_set};

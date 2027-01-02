@@ -1,4 +1,4 @@
-//! The result fingerprint `acc-fp1` (RCP-3): the reference vectors of
+//! The result fingerprint `acc-fp2` (RCP-3): the reference vectors of
 //! `conformance/golden/fingerprint/` and the cases of `result-fingerprint.md`.
 
 #![cfg(test)]
@@ -250,7 +250,7 @@ fn rcp_3_3b_rust_reproduces_every_golden_vector() {
 fn rcp_3_3b_fingerprint_has_the_prefix_and_64_lower_case_hexadecimal_digits() {
     let (columns, rows, _) = vector("empty");
     let fingerprint = fingerprint_of(&columns, &rows);
-    let digits = fingerprint.as_str().strip_prefix("acc-fp1:").unwrap();
+    let digits = fingerprint.as_str().strip_prefix("acc-fp2:").unwrap();
     assert_eq!(digits.len(), 64);
     assert!(
         digits

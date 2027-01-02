@@ -1,7 +1,7 @@
-//! The result fingerprint `acc-fp1` (RCP-3).
+//! The result fingerprint `acc-fp2` (RCP-3).
 //!
 //! A [`FingerprintAccumulator`] is created from the columns of a result, takes its rows one at a
-//! time while they pass, and ends with the `acc-fp1:…` text. It depends on the columns (name,
+//! time while they pass, and ends with the `acc-fp2:…` text. It depends on the columns (name,
 //! logical type, nullability) and on the multiset of rows, never on their order or on how they
 //! were split into batches (RCP-3.1). It keeps only the 1024 lanes of the `LtHash32` sum, the row
 //! count and the schema hash, so its memory does not grow with the result (RCP-3.2).
@@ -24,7 +24,7 @@ use lthash::LtHash32;
 pub use schema::{Column, FloatBits, IntegerBits, LogicalType, TimestampPrecision};
 
 /// The prefix that names the version of the algorithm.
-const PREFIX: &str = "acc-fp1:";
+pub(crate) const PREFIX: &str = "acc-fp2:";
 
 /// A failure while computing a fingerprint. Each is unexpected: the executors never deliver a
 /// value this large nor this many rows, so every one is [`ErrorCode::Internal`].
@@ -35,7 +35,7 @@ pub enum FingerprintError {
     LengthOverflow,
     /// The row count no longer fits in 8 bytes.
     RowCountOverflow,
-    /// `aws-lc-rs` refused the HKDF expansion of an element.
+    /// `aws-lc-rs` refused the key stream of an element.
     ElementHash,
 }
 
@@ -59,12 +59,12 @@ impl fmt::Display for FingerprintError {
 
 impl std::error::Error for FingerprintError {}
 
-/// A result fingerprint: `acc-fp1:` and 64 lower-case hexadecimal digits.
+/// A result fingerprint: `acc-fp2:` and 64 lower-case hexadecimal digits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResultFingerprint(String);
 
 impl ResultFingerprint {
-    /// The fingerprint written `text`: `acc-fp1:` and 64 lower-case hexadecimal digits, or
+    /// The fingerprint written `text`: `acc-fp2:` and 64 lower-case hexadecimal digits, or
     /// `None` for any other text.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
@@ -130,7 +130,7 @@ impl FingerprintAccumulator {
         Ok(())
     }
 
-    /// The fingerprint of the rows added so far: `acc-fp1:` and the lower-case hexadecimal of the
+    /// The fingerprint of the rows added so far: `acc-fp2:` and the lower-case hexadecimal of the
     /// SHA-256 of the schema hash, the row count (RCP-3.3a) and the sum.
     #[must_use]
     pub fn finish(&self) -> ResultFingerprint {
@@ -186,7 +186,7 @@ mod tests {
         digest.update(&schema::schema_hash(&columns).unwrap());
         digest.update(&2_u64.to_be_bytes());
         digest.update(&sum.to_bytes());
-        let mut expected = String::from("acc-fp1:");
+        let mut expected = String::from("acc-fp2:");
         for byte in digest.finish().as_ref() {
             expected.push(hexadecimal_digit(byte >> 4));
             expected.push(hexadecimal_digit(byte & 0x0F));
@@ -214,9 +214,9 @@ mod tests {
             ResultFingerprint::parse(fingerprint.as_str()),
             Some(fingerprint)
         );
-        assert_eq!(ResultFingerprint::parse("acc-fp1:00"), None);
+        assert_eq!(ResultFingerprint::parse("acc-fp2:00"), None);
         assert_eq!(
-            ResultFingerprint::parse(&format!("acc-fp2:{}", "0".repeat(64))),
+            ResultFingerprint::parse(&format!("acc-fp1:{}", "0".repeat(64))),
             None
         );
     }

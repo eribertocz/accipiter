@@ -332,7 +332,7 @@ fn comparison() -> Value {
         "differences": array(&json!({"enum": differences})),
         "first": text(),
         "permissions_detail": {"type": "null"},
-        "same_result": boolean(),
+        "same_result": {"type": ["boolean", "null"]},
         "second": text(),
     });
     let required = [

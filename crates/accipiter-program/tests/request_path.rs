@@ -162,7 +162,7 @@ fn ops_3_2_two_identical_requests_on_two_replicas_both_run_with_equal_fingerprin
             ends[0]["outcome"]["result_fingerprint"].clone()
         })
         .collect();
-    assert!(fingerprints[0].as_str().unwrap().starts_with("acc-fp1:"));
+    assert!(fingerprints[0].as_str().unwrap().starts_with("acc-fp2:"));
     assert_eq!(fingerprints[0], fingerprints[1]);
 }
 

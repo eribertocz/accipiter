@@ -14,8 +14,9 @@ use serde_json::json;
 /// The first bytes of every entry.
 const MAGIC: &[u8] = b"ACCCACHE";
 
-/// The format of the entries this version writes and reads.
-pub(crate) const FORMAT: u8 = 1;
+/// The format of the entries this version writes and reads. Those of the format 1 carry a
+/// fingerprint of another algorithm (CCH-4.2a).
+pub(crate) const FORMAT: u8 = 2;
 
 /// The text that precedes the key where its identifier is computed.
 const IDENTIFIED: &[u8] = b"accipiter-cache-key";
@@ -138,7 +139,7 @@ mod tests {
             &SHA256,
             &[b"accipiter-cache-key".as_slice(), &[9; 32]].concat(),
         );
-        let expected = [b"ACCCACHE\x01", &hash.as_ref()[..8], &[7; 12]].concat();
+        let expected = [b"ACCCACHE\x02", &hash.as_ref()[..8], &[7; 12]].concat();
         assert_eq!(object[..HEADER], expected);
     }
 

@@ -27,7 +27,7 @@ pub async fn another_replica_finds_what_one_computed(installation: &Installation
     assert_eq!(found(&second, "abc").await, Some(1_000));
     assert_eq!(second.entries(), 1);
     let content = installation.read(&entries[0].key).await;
-    assert_eq!(content[..9], *b"ACCCACHE\x01");
+    assert_eq!(content[..9], *b"ACCCACHE\x02");
     let mut windows = content.windows(6);
     assert!(!windows.any(|window| window == b"secret" || window == b"number"));
 }

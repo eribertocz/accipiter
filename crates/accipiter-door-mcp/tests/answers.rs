@@ -57,6 +57,42 @@ fn mcp_4_2_each_document_meets_its_schema_and_is_repeated_as_one_text() {
     });
 }
 
+/// Keeps a request of the user of the door, whose receipt has the fingerprint `fingerprint`.
+#[cfg(test)]
+fn keep_receipt(door: &Running, seq: u64, fingerprint: &str) -> String {
+    let request_id = format!("0193a1b0-0000-7222-8333-{seq:012}");
+    let question = r#"{"contract":"accipiter.request","contract_version":"1.0.0","query":{"metrics":["sales.n"]}}"#;
+    door.data
+        .keep_request(&request_id, seq, &identity(), question);
+    let mut payloads = door.data.receipts.payloads.lock().unwrap();
+    let (_, payload) = payloads.last_mut().unwrap();
+    payload["result"]["fingerprint"] = json!(fingerprint);
+    request_id
+}
+
+/// `null` when one receipt is of a version before 0.11.0 and the other is not.
+#[test]
+fn rcp_3_4a_the_comparison_of_an_old_and_a_new_receipt_meets_its_schema() {
+    with_door(async |door| {
+        let schema = door.tool("compare_receipts").await["outputSchema"].clone();
+        let old = keep_receipt(&door, 1, "acc-fp1:one");
+        let new = keep_receipt(&door, 2, "acc-fp2:one");
+        let other = keep_receipt(&door, 3, "acc-fp2:two");
+        for (first, second, same_result) in [
+            (&old, &new, Value::Null),
+            (&new, &new, json!(true)),
+            (&new, &other, json!(false)),
+        ] {
+            let arguments = json!({"first": first, "second": second});
+            let result = door.call("compare_receipts", arguments).await;
+            assert_eq!(result.get("isError"), None, "{result}");
+            let document = &result["structuredContent"];
+            assert_eq!(document["same_result"], same_result, "{document}");
+            conforms::check(&schema, document, "compare_receipts");
+        }
+    });
+}
+
 // Covers: doors/mcp.md#15
 #[test]
 fn mcp_4_1_each_result_is_complete() {

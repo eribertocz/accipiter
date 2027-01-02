@@ -49,7 +49,7 @@ fn cch_3_2_the_object_has_the_partition_the_format_and_the_key_in_its_name() {
             (parts[..3].join("/"), parts[4]),
             ("cache/test/1.0.0".to_owned(), "abc")
         );
-        let identifier = parts[3].strip_prefix("1-").unwrap();
+        let identifier = parts[3].strip_prefix("2-").unwrap();
         assert_eq!(identifier.len(), 16);
         let digit = |character: char| matches!(character, '0'..='9' | 'a'..='f');
         assert!(identifier.chars().all(digit), "{identifier}");
@@ -74,7 +74,7 @@ fn cch_4_1_an_object_of_the_shared_tier_tells_nothing() {
         let installation = Installation::new();
         installation.stored("abc", 100).await;
         let object = installation.store.get(&installation.only_name()).unwrap();
-        assert_eq!(object[..9], *b"ACCCACHE\x01");
+        assert_eq!(object[..9], *b"ACCCACHE\x02");
         for told in [
             "secret", "fp-", "row 1", "aaaaaaaa", "1.0.0", "ARROW", "maybe",
         ] {
@@ -168,6 +168,28 @@ fn cch_4_4_replicas_with_other_keys_neither_read_nor_remove_nor_report_each_othe
         let restarted = installation.replica_of(changed);
         assert_eq!(found(&restarted, "abc").await.unwrap(), second);
         assert_eq!(found(&installation.replica(), "abc").await, Some(first));
+        assert_eq!(installation.corrupt.told(), 0);
+        assert_eq!(installation.store.removed.load(Ordering::SeqCst), 0);
+    });
+}
+
+/// The entries of 0.10.0, whose fingerprint is of another algorithm (RCP-3.4a).
+// Covers: behavior/cache.md#31
+#[test]
+fn cch_4_2a_an_entry_of_the_format_1_is_a_miss_that_is_left_where_it_is() {
+    run(async {
+        let installation = Installation::new();
+        installation.stored("abc", 10).await;
+        let name = installation.only_name();
+        let mut object = installation.store.get(&name).unwrap();
+        assert_eq!(object[8], 2, "the format of an entry");
+        object[8] = 1;
+        installation.store.empty();
+        let earlier = name.replace("/2-", "/1-");
+        installation.store.put(&earlier, object);
+        assert_eq!(found(&installation.replica(), "abc").await, None);
+        settle().await;
+        assert_eq!(installation.only_name(), earlier);
         assert_eq!(installation.corrupt.told(), 0);
         assert_eq!(installation.store.removed.load(Ordering::SeqCst), 0);
     });

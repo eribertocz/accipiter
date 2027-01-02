@@ -28,7 +28,7 @@ use crate::time::utc_microseconds;
 pub use trust::{TableRead, data_versions_hash};
 
 /// The version of `accipiter.receipt` this crate writes.
-const CONTRACT_VERSION: &str = "1.0.0";
+const CONTRACT_VERSION: &str = "1.1.0";
 
 /// The permissions notice of every receipt (RCP-2.7).
 pub const PERMISSIONS_NOTICE: &str = "This result reflects your access permissions.";

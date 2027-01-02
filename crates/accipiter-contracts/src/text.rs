@@ -117,8 +117,14 @@ fn is_sha256_reference(text: &str) -> bool {
     text.starts_with("sha256:")
 }
 
+/// The prefixes of the algorithms of a result fingerprint: the one this version computes, and that
+/// of the receipts that earlier versions kept (RCP-3.4a).
+const FINGERPRINT_PREFIXES: [&str; 2] = ["acc-fp2:", "acc-fp1:"];
+
 fn is_result_fingerprint(text: &str) -> bool {
-    text.starts_with("acc-fp1:")
+    FINGERPRINT_PREFIXES
+        .iter()
+        .any(|prefix| text.starts_with(prefix))
 }
 
 fn is_catalog_version(text: &str) -> bool {
@@ -182,10 +188,11 @@ constrained_string!(
 debug_shows_text!(Sha256Reference);
 
 constrained_string!(
-    /// A result fingerprint: a string with the pattern `^acc-fp1:`.
+    /// A result fingerprint: a string that starts with the name of its algorithm, `acc-fp2:`, or
+    /// `acc-fp1:` in a receipt of a version before 0.11.0 (RCP-3.4a).
     ResultFingerprint,
     is_result_fingerprint,
-    "a string that starts with acc-fp1:"
+    "a string that starts with acc-fp2: or acc-fp1:"
 );
 debug_shows_text!(ResultFingerprint);
 

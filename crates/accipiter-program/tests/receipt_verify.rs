@@ -269,6 +269,26 @@ fn rcp_6_3a_test_case_17_one_row_changed_differs() {
     assert_eq!(result.status, 1);
 }
 
+/// The receipt, the published keys and the result are those the release program of 0.10.0 gave.
+#[test]
+fn rcp_3_4a_a_receipt_of_0_10_0_is_valid_and_its_fingerprint_is_of_another_algorithm() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../accipiter-receipt/tests/fixtures/receipt-0.10.0");
+    let scratch = Scratch::new("receipt-verify-earlier");
+    for file in ["receipt.jws", "keys.json", "result.arrow"] {
+        std::fs::copy(fixtures.join(file), scratch.path().join(file)).unwrap();
+    }
+    let result = verify(&scratch, Some("result.arrow"));
+    assert_eq!(
+        result.stdout,
+        "signature: valid\nkey: in force\nfingerprint: another algorithm\n"
+    );
+    assert_eq!(result.status, 1);
+    let result = verify(&scratch, None);
+    assert_eq!(result.stdout, "signature: valid\nkey: in force\n");
+    assert_eq!(result.status, 0);
+}
+
 #[test]
 fn rcp_6_3a_a_key_revoked_after_the_delivery_prints_revoked_offline() {
     let scratch = files("receipt-verify-revoked", Some(NOW + 1_000_000_000));

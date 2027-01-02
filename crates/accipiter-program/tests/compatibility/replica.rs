@@ -44,7 +44,7 @@ const READY_ATTEMPTS: u32 = 720;
 
 /// The version of the previous replica: the last release before the version of the branch
 /// (ADM-8.3, TST-2.14).
-pub const PREVIOUS: &str = "0.9.0";
+pub const PREVIOUS: &str = "0.10.0";
 
 /// The name of the replica of the branch, whose version may still be the previous one.
 pub const CURRENT: &str = "the branch";

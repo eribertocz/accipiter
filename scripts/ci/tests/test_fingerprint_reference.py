@@ -1,4 +1,4 @@
-"""Unit tests of the reference implementation of `acc-fp1` (RCP-3.3b), `scripts/fingerprint_reference.py`."""
+"""Unit tests of the reference implementation of `acc-fp2` (RCP-3.3b), `scripts/fingerprint_reference.py`."""
 import hashlib
 import pathlib
 import struct
@@ -114,7 +114,7 @@ class EncodingTests(unittest.TestCase):
 
 
 class ConstructionTests(unittest.TestCase):
-    """The schema hash, the sum and the final digest of `acc-fp1`."""
+    """The schema hash, the sum and the final digest of `acc-fp2`."""
 
     def rcp_3_3b_schema_hash_uses_canonical_json_of_the_type(self):
         """The type is the RFC 8785 canonical JSON of the column object without name and nullable."""
@@ -127,10 +127,28 @@ class ConstructionTests(unittest.TestCase):
         ).digest()
         self.assertEqual(reference.schema_hash([TEXT]), expected)
 
+    def rcp_3_3b_key_stream_is_the_one_of_nist_sp_800_38a(self):
+        """Example F.5.5 of NIST SP 800-38A, AES-256 in counter mode: each plaintext block, combined
+        by exclusive-or with its ciphertext block, is the key stream."""
+        key = bytes.fromhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4")
+        counter = bytes.fromhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")
+        plaintext = bytes.fromhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51")
+        ciphertext = bytes.fromhex("601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c5")
+        expected = bytes(left ^ right for left, right in zip(plaintext, ciphertext, strict=True))
+        self.assertEqual(reference.key_stream(key, counter, 32), expected)
+
+    def rcp_3_3b_element_hash_takes_its_key_and_counter_from_the_sha_384_of_the_row(self):
+        """The seed is the SHA-384 of `acc-fp2` and the row; its counter increases by one."""
+        seed = hashlib.sha384(b"acc-fp2row").digest()
+        following = (int.from_bytes(seed[32:], "big") + 1) % 2**128
+        lanes = struct.pack("<1024I", *reference.element_hash(b"row"))
+        self.assertEqual(lanes[:16], reference.key_stream(seed[:32], seed[32:], 16))
+        self.assertEqual(lanes[16:32], reference.key_stream(seed[:32], following.to_bytes(16, "big"), 16))
+
     def rcp_3_3b_empty_result_digests_zero_lanes(self):
         """An empty result is the SHA-256 of the schema hash, eight zero bytes and 4096 zero bytes."""
         expected = hashlib.sha256(reference.schema_hash([TEXT]) + b"\x00" * 8 + b"\x00" * 4096).hexdigest()
-        self.assertEqual(reference.fingerprint([TEXT], []), "acc-fp1:" + expected)
+        self.assertEqual(reference.fingerprint([TEXT], []), "acc-fp2:" + expected)
 
     def rcp_3_3b_vectors_are_reproduced(self):
         """Every stored vector of `conformance/golden/fingerprint/` is the computed one."""

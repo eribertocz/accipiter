@@ -185,6 +185,6 @@ pub struct AuditLink {
 
 impl Contract for Receipt {
     const NAME: &'static str = ReceiptContract::TEXT;
-    const VERSION: &'static str = "1.0.0";
+    const VERSION: &'static str = "1.1.0";
     const MAJOR_VERSION: u64 = 1;
 }

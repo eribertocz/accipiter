@@ -64,7 +64,7 @@ fn damage() -> impl Strategy<Value = Damage> {
 fn resealed(object: &[u8], from: &str, to: &str) -> Vec<u8> {
     let place = key("abc").partition;
     let place = format!(
-        r#"{{"dialect":"{}","engine_version":"{}","format":1,"key":"abc"}}"#,
+        r#"{{"dialect":"{}","engine_version":"{}","format":2,"key":"abc"}}"#,
         place.dialect, place.engine_version
     );
     let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &[1; 32]).unwrap());
