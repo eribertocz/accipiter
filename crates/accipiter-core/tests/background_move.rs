@@ -20,10 +20,10 @@ const ALLOWED: &str = r#", "allow_background": true"#;
 
 /// A replica that takes jobs, whose first execution reaches the timeout of its lane after `rows`.
 fn timing_out(rows: Vec<Vec<i64>>) -> (Harness, Arc<MemoryJobs>) {
-    with_settings(rows, JOBS)
+    with_settings(rows, &JOBS)
 }
 
-fn with_settings(rows: Vec<Vec<i64>>, settings: JobSettings) -> (Harness, Arc<MemoryJobs>) {
+fn with_settings(rows: Vec<Vec<i64>>, settings: &JobSettings) -> (Harness, Arc<MemoryJobs>) {
     let store = Arc::new(MemoryJobs::default());
     let harness = Harness::new().with_jobs(&store, settings);
     let timeout = ExecutionFailure::Execution(ExecutionCode::TimeLimitExceeded);
@@ -140,7 +140,7 @@ fn job_4_3a_a_job_that_cannot_be_created_leaves_the_timeout() {
         queue_length: 0,
         ..JOBS
     };
-    let (harness, _) = with_settings(vec![], settings);
+    let (harness, _) = with_settings(vec![], &settings);
     let (received, items) = answer(&harness, &Harness::background(), &query_body(ALLOWED));
     let code = error_code(&items).unwrap();
     assert_eq!(code, ExecutionCode::TimeLimitExceeded.text());

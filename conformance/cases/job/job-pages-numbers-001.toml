@@ -1,0 +1,47 @@
+# A page that the set does not have, and a set with pages of no rows.
+id = "job-pages-numbers-001"
+rules = ["JOB-6.4", "JOB-6.2a"]
+rows = [
+  "behavior/jobs/pages.md#3",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_pages"
+with = { page_rows = 1, request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } } }
+expect = { status = "ok", save = { set = "$.job.job_id" } }
+
+[[steps]]
+id = "last"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 2 }
+expect = { status = "ok" }
+
+[[steps]]
+id = "page-0"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 0 }
+expect = { status = "ACC_JOB_PAGE_OUT_OF_RANGE" }
+
+[[steps]]
+id = "page-3"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 3 }
+expect = { status = "ACC_JOB_PAGE_OUT_OF_RANGE" }
+
+[[steps]]
+id = "no-rows"
+as = "analyst-north"
+call = "create_pages"
+with = { page_rows = 0, request = { query = { metrics = ["TOTAL_AMOUNT"] } } }
+expect = { status = "ACC_REC_REQUEST_MALFORMED" }

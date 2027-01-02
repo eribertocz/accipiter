@@ -2,7 +2,7 @@
 //! field" (DIS-5.1), or a list of the search by value (DIS-9.4a). Everything after stage 4 is the
 //! same for all.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
@@ -10,10 +10,12 @@ use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::{RequestId, SessionTicket};
 use accipiter_ports::{
-    Identity, PlanFacts, RequestContext, StoredResult, ValuesAsked, ValuesRefusal,
+    ByteSize, ExecutionLimits, ExportFormat, Identity, JobWork, PlanFacts, RequestContext,
+    ResultColumn, StoredResult, ValuesAsked, ValuesRefusal,
 };
 use serde_json::Map;
 
+use super::columns::holds_interval;
 use super::compiling::Compiled;
 use super::description::describe;
 use super::idempotency::{Entry, Joined};
@@ -32,7 +34,7 @@ pub(super) enum Question {
     /// That of a client which came with the key of a request that runs, over what that one pinned.
     Joined(Arc<Request>, Box<Joined>),
     /// That of a job, over what it pinned when it was created (JOB-1.2).
-    Pinned(Arc<Request>, Arc<Pin>),
+    Pinned(Arc<Request>, Arc<Pin>, Arc<Keeping>),
     /// That of a job whose stored result is collected (JOB-3.2).
     Stored(Arc<Request>, Arc<Pin>, Arc<CollectedJob>),
     /// The values of a field, over the model each attempt pins.
@@ -41,12 +43,42 @@ pub(super) enum Question {
     List(Arc<ValueList>),
 }
 
+/// What a job computes its result for.
+pub(super) struct Keeping {
+    pub(super) work: JobWork,
+    /// The most rows and bytes of an export, under those of its lane (JOB-5.5).
+    pub(super) most: Option<(u64, ByteSize)>,
+    /// The fingerprint of the first page, when the request that creates a set of pages delivers
+    /// it: known before its receipt is signed (RCP-3.7).
+    pub(super) first_page: OnceLock<String>,
+}
+
 /// The stored result that a request collects.
 pub(super) struct CollectedJob {
     /// Its job.
     pub(super) job_id: RequestId,
     /// The result.
     pub(super) result: StoredResult,
+    /// What it takes of it.
+    pub(super) taken: Taken,
+    /// The fingerprint of its rows when it takes a page, known once they were all sent (RCP-3.7).
+    pub(super) page_fingerprint: OnceLock<String>,
+}
+
+/// What a request takes of a stored result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Taken {
+    /// All its rows.
+    Rows,
+    /// The bytes of its file (JOB-5.4).
+    File,
+    /// The rows of one of its pages (JOB-6.1).
+    Page {
+        /// The rows before the page.
+        first: u64,
+        /// The rows of the page.
+        rows: u64,
+    },
 }
 
 /// A list of values, as a search by value reads it.
@@ -104,7 +136,7 @@ impl Question {
             Self::Client(request) | Self::First(request, _) => request,
             Self::Values(values) => &values.unwritten,
             Self::Joined(_, joined) => return Ok(already_pinned(&joined.pin, context)),
-            Self::Pinned(_, pin) | Self::Stored(_, pin, _) => {
+            Self::Pinned(_, pin, _) | Self::Stored(_, pin, _) => {
                 return Ok(already_pinned(pin, context));
             }
             Self::List(list) => return Ok(already_pinned(&list.pin, context)),
@@ -166,19 +198,77 @@ impl Question {
         }
     }
 
-    /// What `compiled` gives for it: a collection whose permissions no longer compile the request
-    /// of the job, or compile another plan, is refused (JOB-3.2).
+    /// The format in which the rows of `request` pass. A set of pages and an export take every row
+    /// as it comes: the maximum of the `json` format is for each page (JOB-6.2a).
+    pub(super) fn format(&self, request: &Request) -> ResultFormat {
+        match self {
+            Self::Pinned(_, _, keeping)
+                if matches!(keeping.work, JobWork::Pages(_) | JobWork::Export(_)) =>
+            {
+                ResultFormat::Arrow
+            }
+            _ => request.result_format.unwrap_or(ResultFormat::Arrow),
+        }
+    }
+
+    /// `limits`, or the maximums of the exports where they are lower (JOB-5.5).
+    pub(super) fn limited(&self, limits: ExecutionLimits) -> ExecutionLimits {
+        let Self::Pinned(_, _, keeping) = self else {
+            return limits;
+        };
+        let Some((rows, bytes)) = keeping.most else {
+            return limits;
+        };
+        ExecutionLimits::new(
+            limits.timeout(),
+            limits.max_rows().min(rows),
+            limits.max_result_bytes().min(bytes),
+            limits.worker_memory(),
+            limits.worker_temp(),
+        )
+    }
+
+    /// The fingerprint of the page that the request delivers, if it is one (RCP-3.7).
+    pub(super) fn page_fingerprint(&self) -> Option<String> {
+        match self {
+            Self::Pinned(_, _, keeping) => keeping.first_page.get().cloned(),
+            Self::Stored(_, _, collected) => collected.page_fingerprint.get().cloned(),
+            _ => None,
+        }
+    }
+
+    /// Checks that the file of an export can hold `columns`, before anything executes: Parquet
+    /// has no interval of months, days and nanoseconds (JOB-5.2b).
     ///
     /// # Errors
     ///
-    /// That refusal, and the one of `compiled`.
+    /// `ACC_JOB_EXPORT_FORMAT`.
+    fn holds(&self, columns: &[ResultColumn], request_id: RequestId) -> Result<(), Refusal> {
+        let parquet = JobWork::Export(ExportFormat::Parquet);
+        let is_refused = matches!(self, Self::Pinned(_, _, keeping) if keeping.work == parquet)
+            && columns.iter().any(|it| holds_interval(&it.logical_type));
+        if is_refused {
+            return Err(failures::code(ErrorCode::JobExportFormat, request_id).into());
+        }
+        Ok(())
+    }
+
+    /// What `compiled` gives for it: a collection whose permissions no longer compile the request
+    /// of the job, or compile another plan, is refused (JOB-3.2), and so is an export whose file
+    /// cannot hold the result (JOB-5.2b).
+    ///
+    /// # Errors
+    ///
+    /// Those refusals, and the one of `compiled`.
     pub(super) fn checked(
         &self,
         compiled: Result<Compiled, Refusal>,
         request_id: RequestId,
     ) -> Result<Compiled, Refusal> {
         let Some(collected) = self.collected() else {
-            return compiled;
+            let compiled = compiled?;
+            self.holds(&compiled.plan.facts.result_schema, request_id)?;
+            return Ok(compiled);
         };
         let same = |facts: &PlanFacts| facts.cache_key == collected.result.cache_key;
         match compiled {
@@ -206,7 +296,7 @@ impl Question {
             Self::Client(request)
             | Self::First(request, _)
             | Self::Joined(request, _)
-            | Self::Pinned(request, _)
+            | Self::Pinned(request, _, _)
             | Self::Stored(request, _, _) => return Ok(Arc::clone(request)),
             Self::List(list) => return Ok(Arc::clone(&list.request)),
             Self::Values(values) => values,

@@ -76,13 +76,16 @@ pub fn new_directory(root: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// The cap of each place, above what any test stores: the largest keeps results of 384 MiB.
+const MOST_BYTES: u64 = 8 << 30;
+
 /// The places of the replica, all local, for the whole test.
 pub fn places(root: &Path) -> &'static Places {
     let local = |name: &str| PlaceDeclaration {
         location: PlaceLocation::Local {
             path: new_directory(root, name),
         },
-        max_bytes: MaxBytes::new(1 << 26).unwrap(),
+        max_bytes: MaxBytes::new(MOST_BYTES).unwrap(),
     };
     let declaration = StorageDeclaration {
         s3: None,
@@ -92,7 +95,7 @@ pub fn places(root: &Path) -> &'static Places {
         work: local("work"),
         local_temporary: LocalDeclaration {
             path: new_directory(root, "local_temp"),
-            max_bytes: MaxBytes::new(1 << 26).unwrap(),
+            max_bytes: MaxBytes::new(MOST_BYTES).unwrap(),
         },
         seals_copy: None,
     };

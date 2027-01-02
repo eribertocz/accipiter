@@ -29,6 +29,10 @@ pub struct TestLimits {
     /// How many lists each search by value took.
     pub lists: Mutex<Vec<usize>>,
     pub released: Arc<AtomicU32>,
+    /// The most simultaneous requests, when they are counted: `free_slot` gives no more.
+    pub simultaneous: Mutex<Option<usize>>,
+    /// Those that run, and the most that ever did.
+    pub simultaneous_now: Arc<Mutex<(usize, usize)>>,
     pub max_result_bytes: Mutex<Option<u64>>,
     /// The maximum of rows of the lane, in place of 100.
     pub max_rows: Mutex<Option<u64>>,
@@ -163,9 +167,24 @@ impl RequestLimits for TestLimits {
             return Err(refusal);
         }
         let released = Arc::clone(&self.released);
+        let now = Arc::clone(&self.simultaneous_now);
+        {
+            let mut now = now.lock().unwrap();
+            now.0 += 1;
+            now.1 = now.1.max(now.0);
+        }
         Ok(ConcurrencySlot::new(Box::new(move || {
+            now.lock().unwrap().0 -= 1;
             released.fetch_add(1, Ordering::SeqCst);
         })))
+    }
+
+    fn free_slot(&self, user: &LimitedUser) -> Option<ConcurrencySlot> {
+        let most = self.simultaneous.lock().unwrap().unwrap_or(usize::MAX);
+        if self.simultaneous_now.lock().unwrap().0 >= most {
+            return None;
+        }
+        self.admit_concurrent(user).ok()
     }
 
     fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {

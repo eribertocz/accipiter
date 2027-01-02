@@ -5,10 +5,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use accipiter_contracts::base64::encode_url;
+
 use crate::failure::Failure;
 
 /// The places of the replica, each a directory (OPS-2.1), and that of its secrets.
 const PLACES: [&str; 5] = ["durable", "seals", "work", "local", "secrets"];
+
+/// The secret of the results of the jobs, whose key is in base64url (OPS-4.1a).
+const JOBS: &str = "jobs";
 
 /// The secrets, each with the digit that its invented key of 64 hexadecimal digits repeats.
 const SECRETS: [(&str, &str); 5] = [
@@ -61,8 +66,9 @@ impl Installation {
     /// The name, the file and the text of each secret.
     fn secrets(&self) -> impl Iterator<Item = (&'static str, PathBuf, String)> {
         let directory = self.root.join("secrets");
-        let secrets = SECRETS.into_iter();
-        secrets.map(move |(name, digit)| (name, directory.join(name), digit.repeat(64)))
+        let secrets = SECRETS.map(|(name, digit)| (name, digit.repeat(64)));
+        let secrets = secrets.into_iter().chain([(JOBS, encode_url(&[0x5a; 32]))]);
+        secrets.map(move |(name, text)| (name, directory.join(name), text))
     }
 
     /// Writes the configuration file and returns its path.

@@ -54,9 +54,9 @@ deny = [
     { crate = "boring", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
     { crate = "aws-lc-rs", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
     { crate = "aws-lc-sys", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
-    # TEC-3.5: no crate of the workspace uses `chrono`; only the crates of `arrow` may depend on
-    # it (`duckdb` reaches it through `arrow`).
-    { crate = "chrono", wrappers = ["arrow-arith", "arrow-array", "arrow-cast"], reason = "TEC-3.5: chrono only through arrow and duckdb" },
+    # TEC-3.5: no crate of the workspace uses `chrono`; only the crates of `arrow` and
+    # `parquet` may depend on it (`duckdb` reaches it through `arrow`).
+    { crate = "chrono", wrappers = ["arrow-arith", "arrow-array", "arrow-cast", "parquet"], reason = "TEC-3.5: chrono only through arrow and duckdb" },
 ]
 
 [sources]
@@ -94,6 +94,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - opentelemetry-http: TEC-3, TEC-3.4: only its HttpClient trait, which the OTLP exporters call on the HTTPS client of accipiter-program, without default features, only in accipiter-program (OPS-5.1, decision 0068)
 # - opentelemetry-otlp: TEC-3, TEC-3.4: the OTLP exporters over HTTP with protobuf bodies (http-proto, trace, metrics, logs), without default features, only in accipiter-program (OPS-5.1)
 # - opentelemetry_sdk: TEC-3, TEC-3.4: the providers, batch processors and periodic reader of traces, metrics and logs, without default features, only in accipiter-program (OPS-5.1, OPS-5.5)
+# - parquet: TEC-3, TEC-3.5: the Parquet files of the exports (JOB-5.2a) and their reading by `accipiter receipt verify` (RCP-7.4), without default features, with arrow and snap, at the version of arrow, only in accipiter-core and accipiter-receipt
 # - proptest: TEC-3, ENG-5.6: property tests, without default features, as a dev-dependency only, in accipiter-cache, accipiter-catalog, accipiter-core, accipiter-program and accipiter-receipt
 # - rustls: TEC-3, TEC-3.1: TLS of the outbound HTTPS clients of accipiter-identity and accipiter-program and TLS 1.3 of the API door (API-2.1), with the aws-lc-rs provider only
 # - rustls-native-certs: TEC-3: the certificate authorities of the platform, put in one root store with those of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a, #370)

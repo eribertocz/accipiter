@@ -60,6 +60,11 @@ pub trait RequestLimits: LimitsReading {
     /// [`Self::admit_rate`] just counted, then counts no more (LIM-3.1).
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection>;
 
+    /// Takes one of the simultaneous requests of `user` as [`Self::admit_concurrent`], if one is
+    /// free, for a request that waits for it and was counted when it came: nothing is counted nor
+    /// taken back (API-5.1a).
+    fn free_slot(&self, user: &LimitedUser) -> Option<ConcurrencySlot>;
+
     /// Lets a request of `user` go on while what ended today is below the daily quota, if the user
     /// has one in the lane (LIM-4.4, LIM-4.4a).
     ///

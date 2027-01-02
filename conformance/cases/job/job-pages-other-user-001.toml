@@ -1,0 +1,30 @@
+# The set of another user is as unknown as one that does not exist.
+id = "job-pages-other-user-001"
+rules = ["JOB-6.7"]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_pages"
+with = { page_rows = 1, request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } } }
+expect = { status = "ok", save = { set = "$.job.job_id" } }
+
+[[steps]]
+id = "nonexistent"
+as = "analyst-north-colleague"
+call = "get_page"
+with = { id = "01980000-0000-7000-8000-000000000000", n = 1 }
+expect = { status = "ACC_JOB_NOT_FOUND" }
+
+[[steps]]
+id = "of-another-user"
+as = "analyst-north-colleague"
+call = "get_page"
+with = { id = "${set}", n = 1 }
+expect = { status = "ACC_JOB_NOT_FOUND", identical_to = "nonexistent" }

@@ -20,7 +20,7 @@ use super::patience::Patience;
 use super::{Run, Stopped};
 
 /// The most rows a result in the `json` format may have (REC-2.8) **[Default]**.
-const JSON_MAXIMUM_ROWS: u64 = 10_000;
+pub(in crate::query) const JSON_MAXIMUM_ROWS: u64 = 10_000;
 
 /// The passage of the batches of one result to its client.
 pub(super) struct Passage<'a> {
@@ -185,6 +185,20 @@ impl<'a> Passage<'a> {
     pub(super) async fn send(&mut self, batch: PassedBatch) -> Result<(), Stopped> {
         let room = self.room_or_withdrawal().await?;
         self.hand(room, batch);
+        Ok(())
+    }
+
+    /// Hands the next `bytes` of a file to the client, once it makes room for them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Passage::send`].
+    pub(super) async fn send_bytes(&mut self, bytes: Vec<u8>) -> Result<(), Stopped> {
+        let room = self.room_or_withdrawal().await?;
+        let count = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        room.send(ResultItem::Bytes(bytes));
+        self.count_sent(0, count);
+        self.in_use.sent(None);
         Ok(())
     }
 

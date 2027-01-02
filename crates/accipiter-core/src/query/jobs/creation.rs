@@ -6,12 +6,12 @@ use std::sync::Arc;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_contracts::documents::job::{Job, JobKind};
+use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_ports::{
-    Identity, JobPhase, JobPin, JobRecord, JobRequest, LimitRejection, LimitedUser, RequestContext,
-    RequestOwner, StoreError, UtcTimestamp,
+    ExportFormat, Identity, JobPhase, JobPin, JobRecord, JobRequest, JobWork, LimitRejection,
+    LimitedUser, RequestContext, RequestOwner, StoreError, UtcTimestamp,
 };
 
 use super::super::idempotency::{Claiming, Hold};
@@ -43,27 +43,62 @@ impl QueryPath {
         identity: &Identity,
         request: &Request,
     ) -> Result<Job, Box<ErrorDocument>> {
+        let asked = (request, JobWork::Query);
+        self.create_work(received, identity, asked).await
+    }
+
+    /// As [`QueryPath::create_job`], the job that exports the result of `request` to a file of
+    /// `format` (JOB-5.1).
+    ///
+    /// # Errors
+    ///
+    /// As [`QueryPath::create_job`].
+    pub async fn create_export(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        request: &Request,
+        format: ExportFormat,
+    ) -> Result<Job, Box<ErrorDocument>> {
+        let asked = (request, JobWork::Export(format));
+        self.create_work(received, identity, asked).await
+    }
+
+    async fn create_work(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        asked: (&Request, JobWork),
+    ) -> Result<Job, Box<ErrorDocument>> {
         let mut context = records::context(received, Some(identity));
-        let created = self.created(received, identity, request, &mut context);
+        let created = self.created(received, identity, asked, &mut context);
         match created.await {
             Ok(job) => Ok(job),
-            Err(refusal) => {
-                let document = refusal.document.clone();
-                let grouped = self.refusal_grouped(received, &document, &context);
-                if !grouped.await {
-                    self.record_quietly(&refusal.record(received, context))
-                        .await;
-                }
-                Err(document)
-            }
+            Err(refusal) => Err(self.refuse_creation(received, refusal, context).await),
         }
+    }
+
+    /// Records that `received` created nothing because of `refusal`, and gives its document.
+    pub(super) async fn refuse_creation(
+        &self,
+        received: &Received,
+        refusal: Refusal,
+        context: RequestContext,
+    ) -> Box<ErrorDocument> {
+        let document = refusal.document.clone();
+        let grouped = self.refusal_grouped(received, &document, &context);
+        if !grouped.await {
+            self.record_quietly(&refusal.record(received, context))
+                .await;
+        }
+        document
     }
 
     async fn created(
         &self,
         received: &Received,
         identity: &Identity,
-        request: &Request,
+        (request, work): (&Request, JobWork),
         context: &mut RequestContext,
     ) -> Result<Job, Refusal> {
         let request_id = received.request_id;
@@ -71,7 +106,7 @@ impl QueryPath {
         let jobs = self.jobs.as_ref();
         let jobs = jobs.ok_or_else(|| refused(ErrorCode::JobNotEnabled))?;
         self.limit_creation(received, identity)?;
-        let claiming = self.claim_key(received, identity, request).await?;
+        let claiming = self.claim_key(received, identity, (request, work)).await?;
         let hold = match claiming {
             Claiming::Job(job) => return Ok(*job),
             // What another query of this content computes is no job: this one begins its own.
@@ -89,6 +124,7 @@ impl QueryPath {
             identity,
             request,
             pinned: &pinned.facts,
+            work,
         };
         let job = jobs.create(&job).await?;
         hold.became(&job).await;
@@ -108,12 +144,62 @@ impl QueryPath {
     }
 }
 
+/// What has to have room for something new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Room {
+    /// The results of its user and of all, and the queue.
+    ForAJob,
+    /// The results alone: it does not wait in the queue.
+    ForAResult,
+}
+
 /// What a job is created from.
 pub(in crate::query) struct NewJob<'a> {
     pub(in crate::query) received: &'a Received,
     pub(in crate::query) identity: &'a Identity,
     pub(in crate::query) request: &'a Request,
     pub(in crate::query) pinned: &'a PinnedFacts,
+    pub(in crate::query) work: JobWork,
+}
+
+impl NewJob<'_> {
+    /// The state of the new job in `phase`, created at `now`.
+    pub(super) fn record(&self, phase: JobPhase, now: UtcTimestamp) -> JobRecord {
+        JobRecord {
+            job_id: self.received.request_id,
+            work: self.work,
+            owner: RequestOwner::of(self.identity),
+            created_at: now,
+            manifest_id: Some(self.pinned.manifest_id.clone()),
+            runs: 0,
+            interruptions: 0,
+            phase,
+        }
+    }
+
+    /// What is kept of it: what its run compiles. Its ticket is no longer needed (SES-7.6), and
+    /// its key belongs to the request that created it.
+    pub(super) fn request(&self) -> JobRequest {
+        let pinned = self.pinned;
+        JobRequest {
+            identity: self.identity.clone(),
+            door: self.received.door,
+            request: Request {
+                session: None,
+                idempotency_key: None,
+                allow_background: None,
+                ..self.request.clone()
+            },
+            pin: JobPin {
+                session_id: pinned.session_id.clone(),
+                past_session: pinned.past_session,
+                model: pinned.model.clone(),
+                manifest_id: pinned.manifest_id.clone(),
+                reference_time: pinned.reference_time.clone(),
+                time_zone: pinned.time_zone.clone(),
+            },
+        }
+    }
 }
 
 impl Jobs {
@@ -127,27 +213,13 @@ impl Jobs {
         new: &NewJob<'_>,
     ) -> Result<Job, Box<ErrorDocument>> {
         let request_id = new.received.request_id;
-        let failed = |error: StoreError| Box::new(store_failure(error, new.received));
-        let owner = RequestOwner::of(new.identity);
+        let failed = |error: StoreError| Box::new(failures::code(store_code(error), request_id));
         let _one = self.creating.lock().await;
+        self.make_room(new.identity, request_id, Room::ForAJob)
+            .await?;
         let now = self.clock.now_utc();
-        self.refresh(Again::Queued).await.map_err(failed)?;
-        if let Err(first) = self.admit(&owner, request_id, now) {
-            // What this replica knows may be old: others may have removed results since.
-            self.refresh(Again::All).await.map_err(failed)?;
-            self.admit(&owner, request_id, now).map_err(|_| first)?;
-        }
-        let record = JobRecord {
-            job_id: request_id,
-            kind: JobKind::Query,
-            owner,
-            created_at: now,
-            manifest_id: new.pinned.manifest_id.clone(),
-            runs: 0,
-            interruptions: 0,
-            phase: JobPhase::Queued { since: now },
-        };
-        let written = self.store.create(&record, &request(new)).await;
+        let record = new.record(JobPhase::Queued { since: now }, now);
+        let written = self.store.create(&record, Some(&new.request())).await;
         let version = written.map_err(failed)?;
         self.saw(accipiter_ports::FoundJob {
             record: record.clone(),
@@ -157,12 +229,36 @@ impl Jobs {
         document::job(&record, self.position(request_id), now, request_id)
     }
 
-    /// Whether there is room for the results of `owner` and in the queue (JOB-1.4, JOB-2.2b).
+    /// Checks that there is `room` for what `identity` creates with `request_id`, as the store says
+    /// now (JOB-1.4, JOB-2.2b).
+    ///
+    /// # Errors
+    ///
+    /// The code of what is full, or of the store.
+    pub(super) async fn make_room(
+        &self,
+        identity: &Identity,
+        request_id: RequestId,
+        room: Room,
+    ) -> Result<(), Box<ErrorDocument>> {
+        let failed = |error| Box::new(failures::code(store_code(error), request_id));
+        let owner = RequestOwner::of(identity);
+        let now = self.clock.now_utc();
+        self.refresh(Again::Queued).await.map_err(failed)?;
+        if let Err(first) = self.admit(&owner, request_id, (room, now)) {
+            // What this replica knows may be old: others may have removed results since.
+            self.refresh(Again::All).await.map_err(failed)?;
+            let admitted = self.admit(&owner, request_id, (room, now));
+            admitted.map_err(|_| first)?;
+        }
+        Ok(())
+    }
+
     fn admit(
         &self,
         owner: &RequestOwner,
         request_id: RequestId,
-        now: UtcTimestamp,
+        (room, now): (Room, UtcTimestamp),
     ) -> Result<(), Box<ErrorDocument>> {
         let settings = &self.settings;
         let records = self.board.records();
@@ -178,8 +274,7 @@ impl Jobs {
                 request_id,
             )));
         }
-        let queued = u64::try_from(board::queue(&records).len()).unwrap_or(u64::MAX);
-        if queued >= settings.queue_length {
+        if room == Room::ForAJob && !self.has_queue_room() {
             let rejection = LimitRejection::QueueFull {
                 retry_after_seconds: self.queue_retry_seconds(),
             };
@@ -218,35 +313,10 @@ fn first_expiry(records: &[JobRecord], owner: &RequestOwner, now: UtcTimestamp) 
     expiry.min().map_or(QUOTA_RETRY_SECONDS, seconds)
 }
 
-/// The document of a job that `error` kept from being written.
-fn store_failure(error: StoreError, received: &Received) -> ErrorDocument {
-    let code = match error {
+/// The code of `error`, which kept something from being created.
+pub(super) const fn store_code(error: StoreError) -> ErrorCode {
+    match error {
         StoreError::Full => ErrorCode::JobStorageFull,
         StoreError::Unavailable => error.code(),
-    };
-    failures::code(code, received.request_id)
-}
-
-/// What is kept of `new`: what its run compiles. Its ticket is no longer needed (SES-7.6), and
-/// its key belongs to the request that created it.
-fn request(new: &NewJob<'_>) -> JobRequest {
-    let pinned = new.pinned;
-    JobRequest {
-        identity: new.identity.clone(),
-        door: new.received.door,
-        request: Request {
-            session: None,
-            idempotency_key: None,
-            allow_background: None,
-            ..new.request.clone()
-        },
-        pin: JobPin {
-            session_id: pinned.session_id.clone(),
-            past_session: pinned.past_session,
-            model: pinned.model.clone(),
-            manifest_id: pinned.manifest_id.clone(),
-            reference_time: pinned.reference_time.clone(),
-            time_zone: pinned.time_zone.clone(),
-        },
     }
 }

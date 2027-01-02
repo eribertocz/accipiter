@@ -25,6 +25,7 @@ pub mod query;
 pub mod receipts;
 mod rejection;
 pub mod sessions;
+pub mod stored;
 mod ticket;
 pub mod values;
 

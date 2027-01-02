@@ -1,8 +1,7 @@
 //! Tests of what a replica knows of the jobs.
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::documents::job::JobKind;
-use accipiter_ports::{IssuerId, JobRun, ManifestId, Subject, Version};
+use accipiter_ports::{IssuerId, JobPlace, JobRun, JobWork, ManifestId, Subject, Version};
 
 use super::*;
 
@@ -28,10 +27,10 @@ fn owner(user: &str) -> RequestOwner {
 fn record(number: u128, user: &str, phase: JobPhase) -> JobRecord {
     JobRecord {
         job_id: id(number),
-        kind: JobKind::Query,
+        work: JobWork::Query,
         owner: owner(user),
         created_at: at(i128::try_from(number).unwrap()),
-        manifest_id: ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
+        manifest_id: ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736"),
         runs: 0,
         interruptions: 0,
         phase,
@@ -44,6 +43,7 @@ fn queued() -> JobPhase {
 
 fn running(stored_bytes: u64) -> JobPhase {
     JobPhase::Running(JobRun {
+        place: JobPlace::Background,
         started_at: at(0),
         renewals: 0,
         rows: 0,

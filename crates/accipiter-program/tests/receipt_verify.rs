@@ -189,6 +189,7 @@ fn inputs() -> ReceiptInputs {
             .collect(),
         rows: 2,
         fingerprint: fingerprint(),
+        page_fingerprint: None,
         engine: EngineVersion {
             dialect: serde_json::from_str::<Dialect>(r#""duckdb""#).unwrap(),
             version: text("1.4.2"),

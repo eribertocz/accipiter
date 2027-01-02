@@ -79,7 +79,9 @@ impl Call {
                 Some(ResultItem::Receipt(receipt)) => return Ok((rows, receipt)),
                 Some(ResultItem::Error(document)) => return Err(Box::new(document)),
                 // No tool takes a job: the door never says that it can answer one.
-                None | Some(ResultItem::Moved(_)) => return Err(self.internal()),
+                None | Some(ResultItem::Moved(_) | ResultItem::Bytes(_)) => {
+                    return Err(self.internal());
+                }
             }
         }
     }

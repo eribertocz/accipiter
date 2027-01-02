@@ -456,6 +456,45 @@ reaches the time limit of its lane answers 202 with the job it goes on as, inste
 (REC-8.4). `GET /v1/capabilities` tells who has the scope `accipiter:background` the limits of its
 jobs and what it uses of them (DIS-7.1).
 
+### Exports, pages and batches
+
+The three keep their results as the jobs do, so they need the section `[jobs]`, and what they take
+counts in its two quotas. Without the section they answer `ACC_JOB_NOT_ENABLED`.
+
+```toml
+[jobs.exports]                        # optional, as every key of it
+formats = ["parquet", "arrow"]        # the formats that are offered
+max_rows = 100000000                  # never above those of the lane `background`
+max_bytes = "8GB"                     # the same: each is that of the lane when the lane has less
+file_ttl_seconds = 86400              # 60 to 604800: how long a file is kept
+
+[jobs.pages]                          # optional, as every key of it
+max_page_rows = 10000                 # 1 to 100000: the most rows of a page
+idle_ttl_seconds = 1800               # from 60: how long a set is kept since its last page
+max_ttl_seconds = 14400               # at most jobs.result_ttl_seconds: since it was created
+
+[doors.api]
+batch_max_requests = 50               # 1 to 200: the most requests of a batch
+batch_result_ttl_seconds = 300        # 60 to 3600: how long the result of each one is kept
+```
+
+- **Exports.** `POST /v1/exports` with `{"request": …, "format": "parquet"}` creates one, and needs
+  the scopes `accipiter:query` and `accipiter:export`. `GET /v1/exports/<job_id>` gives its state,
+  and `GET /v1/exports/<job_id>/file` the file, always with the token of who created it: there are
+  no links that work without one (JOB-5.4). The file holds its receipt, so that
+  `accipiter receipt verify --keys keys.json --result result.parquet` checks the signature and the
+  fingerprint of the rows with nothing else (RCP-7.4). Parquet cannot hold a column of type
+  `interval`: that export ends with `ACC_JOB_EXPORT_FORMAT`, and the one to `arrow` works
+  (JOB-5.2b).
+- **Pages.** `POST /v1/pages` with `{"request": …, "page_rows": 1000}` computes a result once, and
+  `GET /v1/pages/<job_id>/<n>` gives each page of it, from 1. What Mergus publishes in between
+  changes none of them (JOB-6.1).
+- **Batches.** `POST /v1/batch` with `{"requests": [ … ]}` and a session ticket takes the questions
+  of a dashboard in one call and answers one `request_id` for each. Each result is at
+  `GET /v1/requests/<request_id>/result`, in any replica, and waits there until it is ready. Every
+  request counts in the requests per minute of the user, and they run as its simultaneous requests
+  allow (API-5.1a).
+
 These keys of `[doors.api]` are optional:
 
 ```toml
@@ -828,6 +867,8 @@ delete that folder. Never delete another one of the durable place.
 
 - The jobs, `/v1/jobs`, answer as [this guide says](#jobs-queries-in-the-background). Without
   `[jobs]`, creating one answers `ACC_JOB_NOT_ENABLED`.
+- The exports, `/v1/exports`, the pages, `/v1/pages`, and the batches, `/v1/batch`, answer as
+  [this guide says](#exports-pages-and-batches), also with `[jobs]` only.
 - A request sent again with its idempotency key shares the first while it runs, or gets the job it
   became. Once a query ended, it runs again as a new request, with another receipt, which the cache
   normally answers (REC-10.3a). The same key with another request answers

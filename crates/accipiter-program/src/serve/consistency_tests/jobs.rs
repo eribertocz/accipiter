@@ -11,7 +11,7 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
-use accipiter_core::{JobTimes, ResultItem};
+use accipiter_core::{Collecting, JobTimes, ResultItem};
 use accipiter_ports::{Identity, ObjectStore, Scope};
 use accipiter_storage::places::ObjectKey;
 
@@ -20,7 +20,7 @@ use super::freezing::Freezing;
 use super::observe::{analyst, question, statuses};
 use super::replica::Replica;
 use super::run::{Kind, Run};
-use super::{P1, one_at_a_time};
+use super::{P1, P2, one_at_a_time};
 
 /// How many jobs the two replicas share out.
 const JOBS: usize = 6;
@@ -38,7 +38,7 @@ fn creator() -> Identity {
 }
 
 /// Makes the replica of `kept` look at the queue often, and share the work place with another.
-fn hurry(kept: &mut Kept) {
+pub(super) fn hurry(kept: &mut Kept) {
     let jobs = kept.jobs.as_mut().unwrap();
     jobs.settings.one_replica = false;
     jobs.settings.times = JobTimes {
@@ -77,7 +77,7 @@ async fn state(replica: &Replica, job_id: RequestId) -> String {
 }
 
 /// Waits until `replica` answers that `job_id` is `expected`.
-async fn until(replica: &Replica, job_id: RequestId, expected: &str) {
+pub(super) async fn until(replica: &Replica, job_id: RequestId, expected: &str) {
     for _ in 0..LOOKS {
         if state(replica, job_id).await == expected {
             return;
@@ -97,7 +97,7 @@ async fn collected(replica: &Replica, job_id: RequestId) -> Vec<String> {
     let caller = creator();
     let result = replica
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let (_, mut stream) = result.await.unwrap();
     let mut items = Vec::new();
     while let Some(item) = stream.next().await {
@@ -131,12 +131,12 @@ fn run_with_jobs(run: Option<Run>) -> Option<Run> {
 }
 
 /// A new run on the object store, and one on local disk.
-fn on_the_server(name: &str) -> Option<Run> {
-    run_with_jobs(Run::new(name, &[P1]))
+pub(super) fn on_the_server(name: &str) -> Option<Run> {
+    run_with_jobs(Run::new(name, &[P1, P2]))
 }
 
-fn on_disk(name: &str) -> Option<Run> {
-    run_with_jobs(Run::on_disk(name, &[P1]))
+pub(super) fn on_disk(name: &str) -> Option<Run> {
+    run_with_jobs(Run::on_disk(name, &[P1, P2]))
 }
 
 /// Jobs created on the first replica of `names` run once each, in any, and each replica gives

@@ -5,7 +5,8 @@
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
 //! summary; from 0.7.0, the functions over the catalog of a user, the values of a field and
 //! the search over them, the freshness, the capabilities and the explanation of a question; from
-//! 0.8.0, the usage and the purge of the result cache; from 0.9.0, the status of the replica; from 0.11.0, the jobs.
+//! 0.8.0, the usage and the purge of the result cache; from 0.9.0, the status of the replica; from 0.11.0, the
+//! jobs, the exports, the pages and the batches.
 
 use accipiter_core::{Identity, Scope};
 
@@ -26,6 +27,20 @@ pub(crate) enum ServedFunction {
     CancelJob,
     /// `GET /v1/jobs/{id}/result` (JOB-3.1).
     JobResult,
+    /// `POST /v1/exports` (JOB-5.1).
+    CreateExport,
+    /// `GET /v1/exports/{id}` (JOB-5.1).
+    ExportStatus,
+    /// `GET /v1/exports/{id}/file` (JOB-5.4).
+    ExportFile,
+    /// `POST /v1/pages` (JOB-6.2a).
+    CreatePages,
+    /// `GET /v1/pages/{id}/{n}` (JOB-6.7).
+    Page,
+    /// `POST /v1/batch` (API-5.1).
+    CreateBatch,
+    /// `GET /v1/requests/{id}/result` (API-5.3).
+    BatchResult,
     /// `GET /v1/requests/{id}` (API-6.1).
     RequestStatus,
     /// `DELETE /v1/requests/{id}` (API-6.2).
@@ -103,13 +118,21 @@ pub(crate) enum ServedFunction {
 impl ServedFunction {
     /// The function of `route`, if the door serves it.
     pub(crate) fn of(route: Route) -> Option<Self> {
-        match (route.method(), route.path().as_str()) {
+        let path = route.path();
+        match (route.method(), path.as_str()) {
             (Method::Post, "/v1/query") => Some(Self::Query),
             (Method::Post, "/v1/jobs") => Some(Self::CreateJob),
             (Method::Get, "/v1/jobs") => Some(Self::ListJobs),
             (Method::Get, "/v1/jobs/{id}") => Some(Self::JobStatus),
             (Method::Delete, "/v1/jobs/{id}") => Some(Self::CancelJob),
             (Method::Get, "/v1/jobs/{id}/result") => Some(Self::JobResult),
+            (Method::Post, "/v1/exports") => Some(Self::CreateExport),
+            (Method::Get, "/v1/exports/{id}") => Some(Self::ExportStatus),
+            (Method::Get, "/v1/exports/{id}/file") => Some(Self::ExportFile),
+            (Method::Post, "/v1/pages") => Some(Self::CreatePages),
+            (Method::Get, "/v1/pages/{id}/{n}") => Some(Self::Page),
+            (Method::Post, "/v1/batch") => Some(Self::CreateBatch),
+            (Method::Get, "/v1/requests/{id}/result") => Some(Self::BatchResult),
             (Method::Get, "/v1/requests/{id}") => Some(Self::RequestStatus),
             (Method::Delete, "/v1/requests/{id}") => Some(Self::CancelRequest),
             (Method::Get, "/v1/receipts/{id}") => Some(Self::Receipt),
@@ -120,14 +143,6 @@ impl ServedFunction {
             (Method::Post, "/v1/sessions/current/renew") => Some(Self::RenewSession),
             (Method::Delete, "/v1/sessions/current") => Some(Self::CloseSession),
             (Method::Get, "/v1/sessions/current/summary") => Some(Self::SessionSummary),
-            (Method::Get, "/v1/admin/models") => Some(Self::ListModels),
-            (Method::Post, "/v1/admin/models") => Some(Self::RegisterModel),
-            (Method::Post, "/v1/admin/models/{version}/propose") => Some(Self::ProposeModel),
-            (Method::Post, "/v1/admin/models/{version}/approve") => Some(Self::ApproveModel),
-            (Method::Post, "/v1/admin/models/{version}/activate") => Some(Self::ActivateModel),
-            (Method::Get, "/v1/admin/cache") => Some(Self::CacheUsage),
-            (Method::Post, "/v1/admin/cache/purge") => Some(Self::PurgeCache),
-            (Method::Get, "/v1/admin/status") => Some(Self::ReplicaStatus),
             (Method::Post, "/v1/audit/search") => Some(Self::SearchAudit),
             (Method::Get, "/v1/audit/mine") => Some(Self::MyQueries),
             (Method::Post, "/v1/audit/verify") => Some(Self::VerifyAudit),
@@ -146,6 +161,21 @@ impl ServedFunction {
             (Method::Get, "/v1/freshness") => Some(Self::Freshness),
             (Method::Get, "/v1/capabilities") => Some(Self::Capabilities),
             (Method::Post, "/v1/explain") => Some(Self::Explain),
+            (method, path) => Self::of_administration(method, path),
+        }
+    }
+
+    /// The function of `method` and `path` among those of the administration (ADM-10).
+    fn of_administration(method: Method, path: &str) -> Option<Self> {
+        match (method, path) {
+            (Method::Get, "/v1/admin/models") => Some(Self::ListModels),
+            (Method::Post, "/v1/admin/models") => Some(Self::RegisterModel),
+            (Method::Post, "/v1/admin/models/{version}/propose") => Some(Self::ProposeModel),
+            (Method::Post, "/v1/admin/models/{version}/approve") => Some(Self::ApproveModel),
+            (Method::Post, "/v1/admin/models/{version}/activate") => Some(Self::ActivateModel),
+            (Method::Get, "/v1/admin/cache") => Some(Self::CacheUsage),
+            (Method::Post, "/v1/admin/cache/purge") => Some(Self::PurgeCache),
+            (Method::Get, "/v1/admin/status") => Some(Self::ReplicaStatus),
             _ => None,
         }
     }
@@ -153,13 +183,38 @@ impl ServedFunction {
     /// Whether it is a function of the jobs that delivers no data and has no record of its own
     /// (JOB-1.2a).
     pub(crate) const fn is_job_reading(self) -> bool {
-        matches!(self, Self::ListJobs | Self::JobStatus | Self::CancelJob)
+        matches!(
+            self,
+            Self::ListJobs | Self::JobStatus | Self::CancelJob | Self::ExportStatus
+        )
     }
 
     /// Whether it is a function of the jobs, which an installation without them does not offer
     /// (JOB-1.6).
     pub(crate) const fn is_job(self) -> bool {
-        self.is_job_reading() || matches!(self, Self::CreateJob | Self::JobResult)
+        self.is_job_reading() || (self.is_over_data() && !matches!(self, Self::Query))
+    }
+
+    /// Whether the data request path receives it: a query, the creation of what computes a result
+    /// that is stored, or the collection of one.
+    pub(crate) const fn is_over_data(self) -> bool {
+        self.is_collection()
+            || matches!(
+                self,
+                Self::Query
+                    | Self::CreateJob
+                    | Self::CreateExport
+                    | Self::CreatePages
+                    | Self::CreateBatch
+            )
+    }
+
+    /// Whether it collects what is stored (JOB-3.1, JOB-5.4, JOB-6.7, API-5.3).
+    pub(crate) const fn is_collection(self) -> bool {
+        matches!(
+            self,
+            Self::JobResult | Self::ExportFile | Self::Page | Self::BatchResult
+        )
     }
 
     /// Whether it is a session function, whose one end record the core writes (AUD-2.5).
@@ -259,6 +314,9 @@ impl ServedFunction {
             self,
             Self::Query
                 | Self::CreateJob
+                | Self::CreateExport
+                | Self::CreatePages
+                | Self::CreateBatch
                 | Self::RegisterModel
                 | Self::PurgeCache
                 | Self::OpenSession

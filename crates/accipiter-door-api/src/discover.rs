@@ -12,7 +12,9 @@ use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_core::interfaces::{DiscoverSettings, ReadAction};
-use accipiter_core::{DiscoverFunction, DiscoverReceived, Identity, OfferedFunctions, QueryPath};
+use accipiter_core::{
+    Collected, DiscoverFunction, DiscoverReceived, Identity, OfferedFunctions, QueryPath,
+};
 use accipiter_functions::freshness::freshness_value;
 use accipiter_functions::query::read_request;
 use accipiter_functions::values::{read_value_search, read_values};
@@ -90,7 +92,7 @@ async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>
             let delivered = Delivered {
                 path: Arc::clone(call.path),
                 identity: call.identity.clone(),
-                format: ResultFormat::Json,
+                delivers: Collected::Result(ResultFormat::Json),
                 values_limit,
                 // A `json` result is whole before it leaves.
                 held_bytes: 0,

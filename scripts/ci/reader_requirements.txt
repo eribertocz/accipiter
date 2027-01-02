@@ -1,0 +1,18 @@
+# The Python package with which the tests read an exported file as its user does, with a program that
+# is not Accipiter (RCP-7, JOB-5.2a): pyarrow, which depends on no other package, pinned exactly and by
+# hash. `external_reader.py` installs it, and nothing else, with `pip install --require-hashes`
+# (CIN-1.14). The hashes cover the wheels for CPython 3.12, 3.13 and 3.14 on Linux, macOS ARM and Windows
+# x86-64, as https://pypi.org lists them.
+pyarrow==27.0.0 \
+    --hash=sha256:27d86f60b8cbeff852a6f5715cf36e94072017877940cb2246323e6356961fef \
+    --hash=sha256:445cf09ebd76cd75afa74d1950ad77b6cd74b3be6a0daa8eb454a186d0989001 \
+    --hash=sha256:b7c4215d1230d7af4f53c88010bd94a30d91c5b6fc75b4e2dbc49dd366e9fd69 \
+    --hash=sha256:8710545f7422c83fffd6e94483ecbdfb9e88d8dbf66c09aa6ba69c8d5c152f24 \
+    --hash=sha256:6b5e24acc271458145b55a89af2e4bd5dbceec6bd032bb44acd4714b83b0ecce \
+    --hash=sha256:dee9a41dd18eb05c77eb47b1886e3d69f4f9d5f68c20dede0afb53f8b875359f \
+    --hash=sha256:21cd19d77ca7c8a448bca363470416e146044a275e979388f403b976fc74817d \
+    --hash=sha256:552752ccf60f7c7612862bb8c275d8b5b46a609a350180ba85882052159da2e4 \
+    --hash=sha256:912a7721609b30a51d942446219d7c7af3fd1e8b11fe0b0de934c98f1f58430b \
+    --hash=sha256:68abde8134dd9286469e47d92944d208727ec8a879b0f7542b3d3ff620099d72 \
+    --hash=sha256:074845e705ba9f56a4ddbdd602a4e94ec55bce4c2c1055ac59112dfd43e76927 \
+    --hash=sha256:8979bbd1290c848e11b34d2f76fec27463d90cab1d91ce69990b1240c5832c9f

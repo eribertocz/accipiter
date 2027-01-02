@@ -39,11 +39,20 @@ impl Progress {
         request_id: RequestId,
         identity: &Identity,
     ) -> Self {
+        Self::of_owner(components, request_id, RequestOwner::of(identity))
+    }
+
+    /// As [`Progress::new`], for the request of `owner`.
+    pub(super) fn of_owner(
+        components: &DataComponents,
+        request_id: RequestId,
+        owner: RequestOwner,
+    ) -> Self {
         Self::over(
             Arc::clone(&components.statuses),
             Arc::clone(&components.clock),
             request_id,
-            identity,
+            owner,
         )
     }
 
@@ -51,12 +60,12 @@ impl Progress {
         statuses: Arc<dyn RequestStatuses>,
         clock: Arc<dyn Clock>,
         request_id: RequestId,
-        identity: &Identity,
+        owner: RequestOwner,
     ) -> Self {
         Self {
             statuses,
             clock,
-            owner: RequestOwner::of(identity),
+            owner,
             status: RequestStatus {
                 request_id,
                 state: RequestState::Running,
@@ -66,6 +75,17 @@ impl Progress {
             written_at: None,
             pending: None,
         }
+    }
+
+    /// Writes that the request `request_id` of `owner` waits for its run, a job in the queue.
+    pub(super) async fn wait_in_queue(
+        components: &DataComponents,
+        request_id: RequestId,
+        owner: RequestOwner,
+    ) {
+        let mut progress = Self::of_owner(components, request_id, owner);
+        progress.queued(1);
+        progress.written().await;
     }
 
     /// Writes that the request runs, unless it is what was last written.

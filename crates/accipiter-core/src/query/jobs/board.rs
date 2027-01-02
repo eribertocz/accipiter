@@ -93,6 +93,13 @@ impl Board {
         seen.map(|seen| seen.job.record.clone()).collect()
     }
 
+    /// Whether the job `job_id` ended, as far as this replica knows.
+    pub(super) fn is_final(&self, job_id: RequestId) -> bool {
+        let jobs = self.jobs();
+        let seen = jobs.get(&job_id).and_then(Option::as_ref);
+        seen.is_some_and(|seen| seen.job.record.phase.is_final())
+    }
+
     /// The identifier of every job whose state this replica can read.
     pub(super) fn known(&self) -> BTreeSet<RequestId> {
         let jobs = self.jobs();
@@ -126,7 +133,7 @@ pub(super) fn held<'a>(
     let mut held = Held::default();
     for record in records {
         if owner.is_none_or(|owner| record.owner == *owner) {
-            held.running += u64::from(matches!(record.phase, JobPhase::Running(_)));
+            held.running += u64::from(record.runs_in_background());
             held.stored_bytes = held
                 .stored_bytes
                 .saturating_add(record.phase.stored_bytes());
@@ -148,13 +155,11 @@ pub(super) fn next(records: &[JobRecord], per_user: u64) -> Option<RequestId> {
             record.owner.subject.as_str(),
         );
         let (running, oldest) = users.entry(owner).or_default();
-        match record.phase {
-            JobPhase::Running(_) => *running += 1,
-            JobPhase::Queued { .. } => {
-                let job = (record.created_at, record.job_id);
-                *oldest = Some(oldest.map_or(job, |oldest| oldest.min(job)));
-            }
-            _ => {}
+        if record.runs_in_background() {
+            *running += 1;
+        } else if record.is_queued_in_background() {
+            let job = (record.created_at, record.job_id);
+            *oldest = Some(oldest.map_or(job, |oldest| oldest.min(job)));
         }
     }
     let candidates = users
@@ -166,9 +171,21 @@ pub(super) fn next(records: &[JobRecord], per_user: u64) -> Option<RequestId> {
 
 /// The queued jobs of `records`, the oldest first.
 pub(super) fn queue(records: &[JobRecord]) -> Vec<RequestId> {
+    oldest_first(records, JobRecord::is_queued_in_background)
+}
+
+/// The requests of batches of `records` that wait for their turn, the oldest first (API-5.1a).
+pub(super) fn waiting(records: &[JobRecord]) -> Vec<RequestId> {
+    oldest_first(records, |record| {
+        matches!(record.phase, JobPhase::Queued { .. }) && !record.work.waits_in_background()
+    })
+}
+
+/// Those of `records` that `is_one`, the oldest first.
+fn oldest_first(records: &[JobRecord], is_one: fn(&JobRecord) -> bool) -> Vec<RequestId> {
     let mut queued: Vec<_> = records
         .iter()
-        .filter(|record| matches!(record.phase, JobPhase::Queued { .. }))
+        .filter(|record| is_one(record))
         .map(|record| (record.created_at, record.job_id))
         .collect();
     queued.sort_unstable();

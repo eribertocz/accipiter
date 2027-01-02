@@ -72,8 +72,11 @@ pub enum Rejection {
         /// The JSON Pointer of the failing member, `""` for the whole request (ERR-2.2).
         location: String,
     },
-    /// Not exactly one of `query` and `sql` (REC-2.2): `ACC_REC_QUERY_OR_SQL`, `location` `""`.
-    QueryOrSql,
+    /// Not exactly one of `query` and `sql` (REC-2.2): `ACC_REC_QUERY_OR_SQL`.
+    QueryOrSql {
+        /// The JSON Pointer of the request, `""` when it is the whole body (ERR-2.2).
+        location: String,
+    },
 }
 
 impl Rejection {
@@ -83,7 +86,7 @@ impl Rejection {
         match self {
             Self::TooLarge => ErrorCode::RecRequestTooLarge,
             Self::Malformed { .. } => ErrorCode::RecRequestMalformed,
-            Self::QueryOrSql => ErrorCode::RecQueryOrSql,
+            Self::QueryOrSql { .. } => ErrorCode::RecQueryOrSql,
         }
     }
 
@@ -93,8 +96,22 @@ impl Rejection {
     pub fn location(&self) -> Option<String> {
         match self {
             Self::TooLarge => None,
-            Self::Malformed { location } => Some(location.clone()),
-            Self::QueryOrSql => Some(String::new()),
+            Self::Malformed { location } | Self::QueryOrSql { location } => Some(location.clone()),
+        }
+    }
+
+    /// The same rejection of a request that is the member at `place`, a JSON Pointer, of a body:
+    /// its `location` counts from the body.
+    #[must_use]
+    pub fn within(self, place: &str) -> Self {
+        match self {
+            Self::Malformed { location } => Self::Malformed {
+                location: format!("{place}{location}"),
+            },
+            Self::QueryOrSql { location } => Self::QueryOrSql {
+                location: format!("{place}{location}"),
+            },
+            Self::TooLarge => Self::TooLarge,
         }
     }
 
@@ -121,14 +138,27 @@ pub fn check_request(bytes: &[u8], limit: RequestSizeLimit) -> Result<Request, R
     if bytes.len() > limit.bytes() {
         return Err(Rejection::TooLarge);
     }
-    let members = json_object(bytes)?;
-    check_contract(&members)?;
-    check_unknown_fields(&members)?;
-    let fields = KnownFields::read(&members)?;
+    check_request_members(&json_object(bytes)?)
+}
+
+/// As [`check_request`], of a request that is a member of a body already read: from step 3 of
+/// REC-2.3, with its locations counted from the request.
+///
+/// # Errors
+///
+/// The [`Rejection`] of the first check that fails.
+pub fn check_request_members(members: &Map<String, Value>) -> Result<Request, Rejection> {
+    check_contract(members)?;
+    check_unknown_fields(members)?;
+    let fields = KnownFields::read(members)?;
     let form = match (fields.query, fields.sql) {
         (Some(query), None) => RequestForm::Query(query),
         (None, Some(sql)) => RequestForm::Sql(sql),
-        _ => return Err(Rejection::QueryOrSql),
+        _ => {
+            return Err(Rejection::QueryOrSql {
+                location: String::new(),
+            });
+        }
     };
     Ok(Request {
         contract: RequestContract,
@@ -151,7 +181,8 @@ fn json_object(bytes: &[u8]) -> Result<Map<String, Value>, Rejection> {
 }
 
 /// The members of `bytes`, if they are a JSON object in UTF-8.
-pub(crate) fn object_members(bytes: &[u8]) -> Option<Map<String, Value>> {
+#[must_use]
+pub fn object_members(bytes: &[u8]) -> Option<Map<String, Value>> {
     match serde_json::from_str(std::str::from_utf8(bytes).ok()?) {
         Ok(Value::Object(members)) => Some(members),
         _ => None,
@@ -160,10 +191,8 @@ pub(crate) fn object_members(bytes: &[u8]) -> Option<Map<String, Value>> {
 
 /// The first member of `members` that `known` does not name, in the lexicographic order of
 /// member names.
-pub(crate) fn first_unknown<'a>(
-    members: &'a Map<String, Value>,
-    known: &[&str],
-) -> Option<&'a str> {
+#[must_use]
+pub fn first_unknown<'a>(members: &'a Map<String, Value>, known: &[&str]) -> Option<&'a str> {
     members
         .keys()
         .map(String::as_str)
@@ -237,6 +266,7 @@ fn malformed(name: &str) -> Rejection {
 }
 
 /// The JSON Pointer of the top-level member `name` (RFC 6901).
-pub(crate) fn pointer(name: &str) -> String {
+#[must_use]
+pub fn pointer(name: &str) -> String {
     format!("/{}", name.replace('~', "~0").replace('/', "~1"))
 }

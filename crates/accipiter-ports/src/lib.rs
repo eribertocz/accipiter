@@ -114,7 +114,10 @@ pub use identity::{
     Scope, ScopeInsufficient, SecurityEvent, Subject, TokenScheme, TokenValidator, UserType,
     ValidatedIdentity,
 };
-pub use jobs::{FoundJob, JobPhase, JobPin, JobRecord, JobRequest, JobRun, JobStore, StoredResult};
+pub use jobs::{
+    ExportFormat, FoundJob, JobPhase, JobPin, JobPlace, JobRecord, JobRequest, JobRun, JobStore,
+    JobWork, Segment, StoredResult,
+};
 pub use kept_receipts::{KeptReceipts, ReceiptOwner};
 pub use limits::{
     AskedTurn, ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, CircuitChange, CircuitStatus,
@@ -140,9 +143,9 @@ pub use publication::{
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
 pub use receipt::{
-    AuditLink, FingerprintFailure, InvalidReceipt, KeySetFailure, KeyStanding, ReceiptCheck,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter, SessionSummaryFacts,
-    ValidReceipt, VerifyFailure, VerifyNotice,
+    AuditLink, EXPORTED_RECEIPT, FingerprintFailure, InvalidReceipt, KeySetFailure, KeyStanding,
+    ReceiptCheck, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter,
+    SessionSummaryFacts, ValidReceipt, VerifyFailure, VerifyNotice,
 };
 pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{

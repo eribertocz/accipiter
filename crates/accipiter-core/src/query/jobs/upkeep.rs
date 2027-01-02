@@ -9,12 +9,14 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
-    CancelledBy, CurrentPublication, FoundJob, Identity, JobPhase, JobRecord, LimitRejection,
-    Status, UtcTimestamp,
+    CancelledBy, CurrentPublication, FoundJob, JobPhase, JobPlace, JobRecord, JobWork,
+    LimitRejection, RequestOutcome, Status, UtcTimestamp,
 };
 
+use super::super::progress::Progress;
 use super::super::{QueryPath, failures, records};
 use super::board::{self, Again};
+use super::running::Given;
 use super::{Jobs, after, background};
 
 /// How long a job whose result expired keeps its status (JOB-2.6) **[Default]**.
@@ -39,6 +41,7 @@ pub(super) async fn look(path: Arc<QueryPath>, jobs: Arc<Jobs>) {
         if jobs.look(looks.is_multiple_of(LOOKS)).await.is_ok() {
             path.take_back(&jobs).await;
             while path.take_next(&jobs).await {}
+            path.take_waiting(&jobs).await;
         }
         looks = looks.wrapping_add(1);
         tokio::select! {
@@ -79,7 +82,7 @@ impl Jobs {
         let now = self.clock.now_utc();
         for (found, _) in self.board.all(self.clock.now_monotonic()) {
             if let JobPhase::Succeeded { .. } = &found.record.phase
-                && publication.is_withdrawn(&found.record.manifest_id)
+                && is_withdrawn(publication, &found.record)
             {
                 let code = ErrorCode::SesPublicationWithdrawn;
                 self.withdraw_result(found.record.job_id, code).await;
@@ -88,7 +91,8 @@ impl Jobs {
                 let _ = self.remove_past(&found, now).await;
             }
         }
-        let longest = self.settings.result_ttl + EXPIRED_KEPT + EXPIRED_KEPT;
+        let longest = self.settings.result_ttl.max(self.settings.exports.file_ttl);
+        let longest = longest + EXPIRED_KEPT + EXPIRED_KEPT;
         let before = after(now, Duration::ZERO).unix_nanoseconds()
             - i128::try_from(longest.as_nanos()).unwrap_or(i128::MAX);
         let before = UtcTimestamp::from_unix_nanoseconds(before);
@@ -102,14 +106,18 @@ impl Jobs {
         now: UtcTimestamp,
     ) -> Result<(), accipiter_ports::StoreError> {
         let job_id = found.record.job_id;
-        let ttl = self.settings.result_ttl;
+        let is_of_a_batch = found.record.work == JobWork::Batch;
+        if is_of_a_batch && self.is_past_of_a_batch(&found.record.phase, now) {
+            return self.store.remove(job_id).await;
+        }
+        let ttl = self.settings.stopped_ttl(found.record.work);
         match &found.record.phase {
             JobPhase::Succeeded {
                 started_at,
                 finished_at,
                 result,
                 read_until,
-            } if result.expires_at <= now => {
+            } if result.expires_at <= now && !is_of_a_batch => {
                 let read_until = read_until.filter(|until| *until > now);
                 let phase = JobPhase::Expired {
                     started_at: *started_at,
@@ -146,6 +154,25 @@ impl Jobs {
             _ => Ok(()),
         }
     }
+
+    /// Whether nothing stays at `now` of a request of a batch in `phase`: past its time it has no
+    /// other state (API-5.4), once who reads its result ended.
+    fn is_past_of_a_batch(&self, phase: &JobPhase, now: UtcTimestamp) -> bool {
+        let is_read = |until: &Option<UtcTimestamp>| until.is_some_and(|until| until > now);
+        let ttl = self.settings.stopped_ttl(JobWork::Batch);
+        match phase {
+            JobPhase::Succeeded {
+                result, read_until, ..
+            } => result.expires_at <= now && !is_read(read_until),
+            JobPhase::Stopped { finished_at, .. } => after(*finished_at, ttl) <= now,
+            JobPhase::Expired {
+                expired_at,
+                read_until,
+                ..
+            } => after(*expired_at, ttl) <= now && !is_read(read_until),
+            JobPhase::Queued { .. } | JobPhase::Running { .. } => false,
+        }
+    }
 }
 
 impl QueryPath {
@@ -157,11 +184,14 @@ impl QueryPath {
             match &found.record.phase {
                 JobPhase::Running(_)
                     if unchanged >= jobs.settings.times.interrupted_after
-                        && !jobs.own.borrow().contains(&job_id) =>
+                        && !jobs.own.borrow().contains_key(&job_id) =>
                 {
                     self.interrupt_job(jobs, &found).await;
                 }
-                JobPhase::Queued { since } if after(*since, jobs.settings.queue_wait) <= now => {
+                JobPhase::Queued { since }
+                    if found.record.work.waits_in_background()
+                        && after(*since, jobs.settings.queue_wait) <= now =>
+                {
                     let rejection = LimitRejection::QueueTimeout {
                         retry_after_seconds: jobs.queue_retry_seconds(),
                     };
@@ -187,7 +217,8 @@ impl QueryPath {
         match jobs.store.find(next).await {
             Ok(Some(found)) if matches!(found.record.phase, JobPhase::Queued { .. }) => {
                 jobs.saw(found.clone());
-                self.take_job(jobs, found).await || jobs.look(true).await.is_ok()
+                let run = (JobPlace::Background, Given::default());
+                self.take_job(jobs, found, run).await || jobs.look(true).await.is_ok()
             }
             Ok(Some(found)) => {
                 jobs.saw(found);
@@ -214,29 +245,23 @@ impl QueryPath {
             cancelled,
             error: Box::new(failures::code(code, job_id)),
         };
-        let (phase, status) = match marked {
-            Ok(Some(by)) => {
-                let code = ErrorCode::RecCancelled;
-                let status = cancelled(by);
-                (ends(code, true), Some(status))
-            }
+        let (phase, by) = match marked {
+            Ok(Some(by)) => (ends(ErrorCode::RecCancelled, true), Some(by)),
             _ if interruptions > jobs.settings.requeue_on_interruption => {
-                let phase = ends(ErrorCode::JobInterrupted, false);
-                let code = ErrorCode::JobInterrupted.text().into();
-                (phase, Some(Status::Error { code }))
+                (ends(ErrorCode::JobInterrupted, false), None)
             }
             _ => (JobPhase::Queued { since: now }, None),
         };
         let record = JobRecord {
             interruptions,
-            phase,
+            phase: phase.clone(),
             ..found.record.clone()
         };
         let Ok(Some(_)) = jobs.write(record, &found.version).await else {
             return;
         };
-        if let Some(status) = status {
-            self.record_unfinished(jobs, found, status).await;
+        if let JobPhase::Stopped { error, .. } = phase {
+            self.record_unfinished(jobs, found, (error, by)).await;
         }
         let _ = jobs.store.remove_result(job_id, found.record.runs).await;
     }
@@ -250,19 +275,16 @@ impl QueryPath {
         document: ErrorDocument,
         by: Option<CancelledBy>,
     ) -> bool {
-        let status = match by {
-            Some(by) => cancelled(by),
-            None => records::error_status(&document),
-        };
+        let document = Box::new(document);
         let phase = JobPhase::Stopped {
             started_at: None,
             finished_at: jobs.clock.now_utc(),
             cancelled: by.is_some(),
-            error: Box::new(document),
+            error: document.clone(),
         };
         let stopped = matches!(jobs.replace(found, phase).await, Ok(true));
         if stopped {
-            self.record_unfinished(jobs, found, status).await;
+            self.record_unfinished(jobs, found, (document, by)).await;
         }
         stopped
     }
@@ -271,8 +293,7 @@ impl QueryPath {
     async fn withdraw_queued(&self, jobs: &Arc<Jobs>, publication: &dyn CurrentPublication) {
         for (found, _) in jobs.board.all(jobs.clock.now_monotonic()) {
             let record = &found.record;
-            if matches!(record.phase, JobPhase::Queued { .. })
-                && publication.is_withdrawn(&record.manifest_id)
+            if matches!(record.phase, JobPhase::Queued { .. }) && is_withdrawn(publication, record)
             {
                 let document = failures::code(ErrorCode::SesPublicationWithdrawn, record.job_id);
                 self.stop_waiting(jobs, &found, document, None).await;
@@ -280,22 +301,45 @@ impl QueryPath {
         }
     }
 
-    /// The end record of the job `found`, which no run ends.
-    async fn record_unfinished(&self, jobs: &Arc<Jobs>, found: &FoundJob, status: Status) {
+    /// The end record and the status of the job `found`, which no run ends: it ended with the error
+    /// given, cancelled by whom if somebody did.
+    async fn record_unfinished(
+        &self,
+        jobs: &Arc<Jobs>,
+        found: &FoundJob,
+        (error, by): (Box<ErrorDocument>, Option<CancelledBy>),
+    ) {
         let job_id = found.record.job_id;
+        let status = match by {
+            Some(by) => cancelled(by),
+            None => records::error_status(&error),
+        };
+        let outcome = match by {
+            Some(_) => RequestOutcome::Cancelled(error),
+            None => RequestOutcome::Failed(error),
+        };
+        Progress::of_owner(&self.components, job_id, found.record.owner.clone())
+            .end(outcome)
+            .await;
         let Ok(Some(request)) = jobs.store.request(job_id).await else {
             return;
         };
-        let identity = Identity {
-            lane: background(),
-            ..request.identity
-        };
+        let mut identity = request.identity;
+        if found.record.work.waits_in_background() {
+            identity.lane = background();
+        }
         let received = self.received(job_id, request.door, Purpose::Query);
         let mut context = records::context(&received, Some(&identity));
         context.session_id = request.pin.session_id;
         let event = records::rejection(&received, context, status, Vec::new());
         self.record_quietly(&event).await;
     }
+}
+
+/// Whether the publication that the job of `record` pinned was withdrawn (JOB-3.5).
+fn is_withdrawn(publication: &dyn CurrentPublication, record: &JobRecord) -> bool {
+    let manifest_id = record.manifest_id.as_ref();
+    manifest_id.is_some_and(|manifest_id| publication.is_withdrawn(manifest_id))
 }
 
 /// The status of a job that `by` cancelled (REC-12.2).

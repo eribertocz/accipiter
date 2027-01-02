@@ -90,6 +90,11 @@ impl QueryPath {
             .mark_cancelled(found.status.request_id, by)
             .await
             .map_err(|error| Box::new(failures::code(error.code(), reading)))?;
+        // A request of a batch that waits for its turn ends now.
+        if self.cancel_waiting(found.status.request_id, by).await {
+            let ended = self.find_status(reading, identity, requested).await?;
+            return Ok((by, CancelAnswer::Requested(ended.status)));
+        }
         Ok((by, CancelAnswer::Requested(found.status)))
     }
 

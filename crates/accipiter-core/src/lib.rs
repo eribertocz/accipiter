@@ -80,11 +80,11 @@ mod query;
 pub use accipiter_contracts::RequestId;
 pub use accipiter_ports::{
     AccessToken, Clock, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,
-    DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, Identity,
-    IdentityRecord, IdentityRejection, IssuerId, Lane, MonotonicInstant, NameError, ProofContext,
-    Randomness, RandomnessError, RequestIdError, Scope, ScopeInsufficient, SecurityEvent,
-    SeededRandomness, Subject, SystemClock, SystemRandomness, TestClock, TokenScheme,
-    TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
+    DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, ExportFormat,
+    Identity, IdentityRecord, IdentityRejection, IssuerId, Lane, MonotonicInstant, NameError,
+    ProofContext, Randomness, RandomnessError, RequestIdError, Scope, ScopeInsufficient,
+    SecurityEvent, SeededRandomness, Subject, SystemClock, SystemRandomness, TestClock,
+    TokenScheme, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
 pub use accipiter_ports::{
     AuditRange, AuditReadError, Discrepancy, DiscrepancyKind, MinePage, OutcomeStatus, PageLimit,
@@ -100,11 +100,12 @@ pub use authentication::{
     AuthenticationFailure, Components, DevelopmentTokenFailure, PresentedToken, RequestPath,
 };
 pub use query::{
-    AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CachePurge,
-    CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply, ClientLimits,
-    Comparison, DEFAULT_STATUS_RETENTION, DataComponents, DiscoverChecked, DiscoverComponents,
-    DiscoverFunction, DiscoverPin, DiscoverReceived, DroppedRequest, Freshness, JobCancellation,
-    JobSettings, JobTimes, ModelOperation, OfferedFunctions, QueryPath, READINESS_INTERVAL,
+    AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, BatchSettings,
+    CachePurge, CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply,
+    ClientLimits, Collected, Collecting, Comparison, DEFAULT_STATUS_RETENTION, DataComponents,
+    DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin, DiscoverReceived,
+    DroppedRequest, ExportSettings, FirstPage, Freshness, JobCancellation, JobSettings, JobTimes,
+    ModelOperation, OfferedFunctions, PageSet, PageSettings, QueryPath, READINESS_INTERVAL,
     ReadinessWatch, ReceiptVerdict, Received, Regeneration, ReplicaStatus, RequestKind,
-    RequestPlace, ResultItem, ResultStream, SessionReceived,
+    RequestPlace, ResultItem, ResultStream, SessionReceived, arrow_schema,
 };

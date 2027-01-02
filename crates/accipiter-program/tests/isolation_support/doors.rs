@@ -54,6 +54,7 @@ pub fn serve(path: QueryPath, web_page: Option<u16>) -> (SocketAddr, SocketAddr)
             .unwrap();
         runtime.block_on(async move {
             let path = Arc::new(path);
+            path.start_jobs();
             let mcp = accipiter_door_mcp::start(mcp_settings(web_page), Arc::clone(&path));
             let mcp = mcp.await.unwrap();
             let door = start(DoorSwitch::On(Box::new(settings)), path)

@@ -161,7 +161,7 @@ fn dis_7_1a_a_lane_that_does_not_exist_is_an_unexpected_failure() {
 #[test]
 fn dis_7_1_who_may_create_jobs_reads_their_limits_and_its_own_use() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     let jobs = || {
         let document = run_as(&harness, "screen", &[Scope::Background]).unwrap();
         serde_json::to_value(document.jobs).unwrap()
@@ -189,7 +189,7 @@ fn dis_7_1_who_may_create_jobs_reads_their_limits_and_its_own_use() {
 #[test]
 fn dis_7_1_job_1_6_without_the_scope_or_without_jobs_no_limits_are_told() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     let without_scope = run(&harness, "screen").unwrap();
     let without_jobs = run_as(&Harness::new(), "screen", &[Scope::Background]).unwrap();
     for document in [without_scope, without_jobs] {

@@ -248,6 +248,14 @@ client_codes! {
         "Your stored results reach your quota. Wait until some expire.";
     JobStorageFull => "ACC_JOB_STORAGE_FULL", Unavailable,
         "There is no room for more stored results. Try again later.";
+    JobExportFormat => "ACC_JOB_EXPORT_FORMAT", InvalidRequest,
+        "The export format is not offered, or cannot hold a column of this result.";
+    JobPageOutOfRange => "ACC_JOB_PAGE_OUT_OF_RANGE", InvalidRequest,
+        "The page does not exist.";
+    ApiBatchTooLarge => "ACC_API_BATCH_TOO_LARGE", InvalidRequest,
+        "The batch has too many requests.";
+    ApiBatchSessionRequired => "ACC_API_BATCH_SESSION_REQUIRED", InvalidRequest,
+        "A batch needs a session ticket.";
 }
 
 impl ErrorCode {

@@ -29,6 +29,7 @@ use super::withdrawal::Withdrawal;
 use super::{DataComponents, failures, records};
 use ending::{complete, end, failed, withdrawn};
 use obtaining::{Obtaining, Stopped};
+pub(super) use passage::JSON_MAXIMUM_ROWS;
 use passage::{InUse, Passage};
 use watch::MarkWatch;
 

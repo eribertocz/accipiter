@@ -48,7 +48,7 @@ impl JobStore for Freezing {
     fn create<'a>(
         &'a self,
         record: &'a JobRecord,
-        request: &'a JobRequest,
+        request: Option<&'a JobRequest>,
     ) -> PortFuture<'a, Result<Version, StoreError>> {
         self.store.create(record, request)
     }

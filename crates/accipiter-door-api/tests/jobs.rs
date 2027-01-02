@@ -30,7 +30,7 @@ fn question(members: &str) -> String {
 
 /// A door that offers jobs.
 fn with_jobs() -> (Harness, Arc<MemoryJobs>, Arc<MemoryKeys>) {
-    Harness::start_with_jobs(JOBS, DEFAULT_HELD_BYTES)
+    Harness::start_with_jobs(&JOBS, DEFAULT_HELD_BYTES)
 }
 
 /// The answer of `door` to `method path` with the scopes of the jobs, `extra` headers and `body`.
@@ -339,7 +339,7 @@ fn job_4_3a_a_query_that_reaches_its_timeout_answers_the_job_it_becomes() {
 // Covers: behavior/jobs/background.md#22
 #[test]
 fn job_4_3a_a_query_whose_first_byte_left_ends_with_its_timeout() {
-    let (door, jobs, _) = Harness::start_with_jobs(JOBS, 65_536);
+    let (door, jobs, _) = Harness::start_with_jobs(&JOBS, 65_536);
     door.data.set(Behavior::ManyThenFail {
         count: 24,
         rows: 262_144,

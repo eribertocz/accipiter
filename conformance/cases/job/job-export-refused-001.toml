@@ -1,0 +1,41 @@
+# An export takes its scope and a format that holds its types, and its file takes a token.
+id = "job-export-refused-001"
+rules = ["JOB-5.1", "JOB-5.2", "JOB-5.4"]
+rows = [
+  "behavior/jobs/export.md#2",
+  "behavior/jobs/export.md#4",
+  "behavior/jobs/export.md#7",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "without-the-scope"
+as = "analyst-north"
+call = "create_export"
+with = { request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, format = "parquet" }
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "to-csv"
+as = "exporter-north"
+call = "create_export"
+with = { request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, format = "csv" }
+expect = { status = "ACC_JOB_EXPORT_FORMAT" }
+
+[[steps]]
+id = "create"
+as = "exporter-north"
+call = "create_export"
+with = { request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, format = "parquet" }
+expect = { status = "ok", save = { export = "$.job_id" } }
+
+[[steps]]
+id = "without-a-token"
+call = "download_export"
+with = { id = "${export}" }
+expect = { status = "ACC_IDN_TOKEN_MISSING" }

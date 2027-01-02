@@ -5,91 +5,48 @@
 //! one knows of the others it learns only from it. A job runs as the query of a client whose
 //! client is the store ([`running`]), with its records and its receipt.
 
+mod batch;
 mod board;
 mod claim;
 mod collection;
 mod creation;
 mod document;
+mod files;
 mod moving;
+mod pages;
+mod renewing;
 mod running;
+pub mod settings;
 mod status;
 mod storing;
+mod taking;
 mod upkeep;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_ports::{Clock, JobPhase, JobStore, Lane, UtcTimestamp};
+use accipiter_ports::{
+    Clock, ExportFormat, JobPhase, JobPlace, JobStore, JobWork, Lane, UtcTimestamp,
+};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use super::{QueryPath, Received};
 use board::Board;
+pub use collection::{Collected, Collecting};
 pub(super) use moving::{Departure, Moved};
+pub use pages::PageSet;
+use settings::JobSettings;
 pub use status::JobCancellation;
 pub(super) use storing::StoredParts;
+pub use taking::FirstPage;
+pub(super) use taking::PageRows;
 
 /// The lane whose worker processes run the jobs (LIM-2.1).
 const BACKGROUND: &str = "background";
-
-/// The jobs of an installation: `[jobs]` and `[limits.lanes.background]` of the configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JobSettings {
-    /// How long a result is kept after its job ends, `result_ttl_seconds` (JOB-3.4).
-    pub result_ttl: Duration,
-    /// The jobs of a user that run at once, `max_concurrent_per_user` (JOB-2.2a).
-    pub max_concurrent_per_user: u64,
-    /// `max_stored_bytes_per_user` (JOB-1.4).
-    pub max_stored_bytes_per_user: u64,
-    /// `max_stored_bytes_total` (JOB-1.4).
-    pub max_stored_bytes_total: u64,
-    /// How many times an interrupted job returns to the queue, `requeue_on_interruption`
-    /// (JOB-2.3).
-    pub requeue_on_interruption: u32,
-    /// The longest a status request waits, `status_wait_max_seconds` (JOB-2.5).
-    pub status_wait_max: Duration,
-    /// The worker processes of the lane `background` of a replica.
-    pub workers: u64,
-    /// The most jobs queued, over all the replicas (JOB-2.2b).
-    pub queue_length: u64,
-    /// The longest a job waits in the queue (JOB-2.2b).
-    pub queue_wait: Duration,
-    /// Whether the work place belongs to this replica alone, so that no job found running at its
-    /// start runs anywhere (JOB-2.3a, OPS-2.9).
-    pub one_replica: bool,
-    /// How often the replicas look at each other. No configuration changes it.
-    pub times: JobTimes,
-}
-
-/// The intervals of the life of the jobs (JOB-2.2a, JOB-2.3a, JOB-3.4) **[Default]**.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JobTimes {
-    /// How often the queue is looked at.
-    pub look: Duration,
-    /// How often a replica renews the state of a job it runs.
-    pub renew: Duration,
-    /// How long a job whose state nobody renewed is taken as running.
-    pub interrupted_after: Duration,
-    /// How long a replica goes on with a job whose state it cannot renew.
-    pub lost_after: Duration,
-    /// How often what is past its time is removed.
-    pub pass: Duration,
-}
-
-impl Default for JobTimes {
-    fn default() -> Self {
-        Self {
-            look: Duration::from_secs(1),
-            renew: Duration::from_secs(10),
-            interrupted_after: Duration::from_mins(1),
-            lost_after: Duration::from_secs(30),
-            pass: Duration::from_mins(1),
-        }
-    }
-}
 
 /// The jobs as this replica sees them.
 pub(super) struct Jobs {
@@ -98,8 +55,8 @@ pub(super) struct Jobs {
     pub(in crate::query) clock: Arc<dyn Clock>,
     /// What the store said of each job, when it was last read.
     board: Board,
-    /// The jobs this replica runs.
-    own: watch::Sender<BTreeSet<RequestId>>,
+    /// The jobs this replica runs, and where.
+    own: watch::Sender<BTreeMap<RequestId, JobPlace>>,
     /// Woken when a job may be taken: one was created or one ended here.
     work: Notify,
     /// Told whenever this replica writes a state.
@@ -118,13 +75,13 @@ struct Tasks {
 }
 
 impl Jobs {
-    fn new(store: Arc<dyn JobStore>, settings: JobSettings, clock: Arc<dyn Clock>) -> Self {
+    fn new(store: Arc<dyn JobStore>, settings: &JobSettings, clock: Arc<dyn Clock>) -> Self {
         Self {
             store,
-            settings,
+            settings: *settings,
             clock,
             board: Board::default(),
-            own: watch::Sender::new(BTreeSet::new()),
+            own: watch::Sender::new(BTreeMap::new()),
             work: Notify::new(),
             changed: watch::Sender::new(0),
             creating: tokio::sync::Mutex::new(()),
@@ -135,8 +92,29 @@ impl Jobs {
 
     /// Whether this replica has a worker process free and may take one more job.
     fn is_free(&self) -> bool {
-        let running = u64::try_from(self.own.borrow().len()).unwrap_or(u64::MAX);
+        let own = self.own.borrow();
+        let running = own.values().filter(|it| **it == JobPlace::Background);
+        let running = u64::try_from(running.count()).unwrap_or(u64::MAX);
         running < self.settings.workers && !*self.stopping.borrow()
+    }
+
+    /// Whether the queue of the lane `background` has room for one more job (JOB-2.2b).
+    fn has_queue_room(&self) -> bool {
+        let queued = board::queue(&self.board.records()).len();
+        u64::try_from(queued).is_ok_and(|queued| queued < self.settings.queue_length)
+    }
+
+    /// When the result of a job of `work` created at `created_at` expires, if it ended or was last
+    /// used now (JOB-3.4, JOB-6.6, API-5.4).
+    fn expiry(&self, work: JobWork, created_at: UtcTimestamp) -> UtcTimestamp {
+        let now = self.clock.now_utc();
+        let JobSettings { exports, pages, .. } = &self.settings;
+        match work {
+            JobWork::Query => after(now, self.settings.result_ttl),
+            JobWork::Export(_) => after(now, exports.file_ttl),
+            JobWork::Batch => after(now, self.settings.batches.result_ttl),
+            JobWork::Pages(_) => after(now, pages.idle_ttl).min(after(created_at, pages.max_ttl)),
+        }
     }
 
     fn tasks(&self) -> MutexGuard<'_, Option<Tasks>> {
@@ -251,8 +229,31 @@ impl QueryPath {
     #[must_use]
     pub fn with_jobs(mut self, store: Arc<dyn JobStore>, settings: JobSettings) -> Self {
         let clock = Arc::clone(&self.components.clock);
-        self.jobs = Some(Arc::new(Jobs::new(store, settings, clock)));
+        self.jobs = Some(Arc::new(Jobs::new(store, &settings, clock)));
         self
+    }
+
+    /// Whether this installation offers the exports to `format` (JOB-5.2).
+    #[must_use]
+    pub fn offers_exports_to(&self, format: ExportFormat) -> bool {
+        self.jobs.as_ref().is_some_and(|jobs| match format {
+            ExportFormat::Parquet => jobs.settings.exports.parquet,
+            ExportFormat::Arrow => jobs.settings.exports.arrow,
+        })
+    }
+
+    /// The most rows of a page (JOB-6.4); none without jobs.
+    #[must_use]
+    pub fn max_page_rows(&self) -> u64 {
+        let jobs = self.jobs.as_ref();
+        jobs.map_or(0, |jobs| jobs.settings.pages.max_page_rows)
+    }
+
+    /// The most requests of a batch (API-5.1); none without jobs.
+    #[must_use]
+    pub fn max_batch_requests(&self) -> usize {
+        let jobs = self.jobs.as_ref();
+        jobs.map_or(0, |jobs| jobs.settings.batches.max_requests)
     }
 
     /// Whether this installation offers jobs (JOB-1.6).
@@ -284,6 +285,6 @@ impl QueryPath {
             passing.abort();
             let _ = looking.await;
         }
-        let _ = jobs.own.subscribe().wait_for(BTreeSet::is_empty).await;
+        let _ = jobs.own.subscribe().wait_for(BTreeMap::is_empty).await;
     }
 }

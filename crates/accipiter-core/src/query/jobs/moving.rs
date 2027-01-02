@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use accipiter_contracts::codes::ExecutionCode;
 use accipiter_contracts::documents::job::Job;
-use accipiter_ports::{ExecutionFailure, Scope};
+use accipiter_ports::{ExecutionFailure, JobWork, Scope};
 
 use super::super::admission::Admitted;
 use super::super::progress::Progress;
@@ -75,6 +75,7 @@ impl Jobs {
             identity: &started.identity,
             request,
             pinned: &started.pinned,
+            work: JobWork::Query,
         };
         self.create(&new).await.ok().map(Box::new)
     }

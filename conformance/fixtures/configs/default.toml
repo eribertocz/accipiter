@@ -25,8 +25,8 @@ algorithms = ["EdDSA"]
 clock_tolerance_seconds = 60
 roles_claim = "roles"
 roles_allow = ["analyst", "stock_keeper"]
-max_scopes = ["accipiter:discover", "accipiter:query", "accipiter:audit", "accipiter:operate",
-              "accipiter:admin"]
+max_scopes = ["accipiter:discover", "accipiter:query", "accipiter:export", "accipiter:audit",
+              "accipiter:operate", "accipiter:admin"]
 
 [identity.issuers.attributes]
 region = "region"
@@ -67,6 +67,14 @@ workers = 1
 
 [limits.lanes.agents]
 workers = 1
+
+[limits.lanes.background]
+workers = 1
+
+[jobs]
+encryption_key = { file = "${root}/secrets/jobs" }
+max_stored_bytes_per_user = "64MB"
+max_stored_bytes_total = "256MB"
 
 [cache]
 enabled = true

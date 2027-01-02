@@ -66,7 +66,12 @@ fn api_6_1_progress_is_written_at_most_every_second_while_data_flows() {
     let written = Arc::new(Written::default());
     let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
     let request_id = RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8057").unwrap();
-    let mut progress = Progress::over(written.clone(), clock.clone(), request_id, &identity());
+    let mut progress = Progress::over(
+        written.clone(),
+        clock.clone(),
+        request_id,
+        RequestOwner::of(&identity()),
+    );
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();

@@ -80,6 +80,10 @@ impl RequestLimits for OpenLimits {
         Ok(ConcurrencySlot::new(Box::new(move || drop(counted))))
     }
 
+    fn free_slot(&self, user: &LimitedUser) -> Option<ConcurrencySlot> {
+        self.admit_concurrent(user).ok()
+    }
+
     fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
         Ok(())
     }

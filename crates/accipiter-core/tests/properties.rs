@@ -108,6 +108,7 @@ fn item_bytes(item: &ResultItem) -> Vec<u8> {
             drop(writer);
             bytes
         }
+        ResultItem::Bytes(bytes) => bytes.clone(),
         ResultItem::Receipt(receipt) => receipt.as_str().as_bytes().to_vec(),
         ResultItem::Error(error) => serde_json::to_vec(error).unwrap(),
         ResultItem::Moved(job) => serde_json::to_vec(job).unwrap(),

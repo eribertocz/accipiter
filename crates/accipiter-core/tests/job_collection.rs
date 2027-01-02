@@ -13,7 +13,7 @@ use std::time::Duration;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
 use accipiter_contracts::common::ResultFormat;
-use accipiter_core::ResultItem;
+use accipiter_core::{Collected, Collecting, ResultItem};
 use accipiter_ports::{
     AuditEvent, CompileDiagnostic, CompileFailure, ExecutionFailure, Identity, JobPhase,
     ManifestId, Status,
@@ -26,7 +26,7 @@ use query_support::{
 /// A replica with a job of `body` that ended with its result.
 fn stored(body: &str) -> (Harness, Arc<MemoryJobs>, RequestId) {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     harness.start_jobs();
     let job_id = harness.create(body);
     harness.until(|| store.state(job_id) == "succeeded");
@@ -177,7 +177,7 @@ fn job_3_2_a_result_is_collected_after_its_data_cannot_be_read() {
             result_ttl: Duration::from_hours(24 * 30),
             ..JOBS
         };
-        let harness = Harness::new().with_jobs(&store, settings);
+        let harness = Harness::new().with_jobs(&store, &settings);
         harness.start_jobs();
         let job_id = harness.create(&query_body(""));
         harness.until(|| store.state(job_id) == "succeeded");
@@ -191,13 +191,13 @@ fn job_3_2_a_result_is_collected_after_its_data_cannot_be_read() {
 #[test]
 fn job_3_3a_a_job_that_did_not_end_is_not_ready() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     let job_id = harness.create(&query_body(""));
     let (received, caller) = (harness.receive(), Harness::background());
     let requested = job_id.to_string();
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let refused = harness.runtime.block_on(collected).unwrap_err();
     assert_eq!(refused.code.as_str(), "ACC_JOB_NOT_READY");
     assert_eq!(refused.retry_after_seconds, Some(1));
@@ -206,7 +206,7 @@ fn job_3_3a_a_job_that_did_not_end_is_not_ready() {
 #[test]
 fn job_3_3a_a_failed_job_answers_its_error_to_each_collection() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     harness.start_jobs();
     let failure = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
     harness.executor.set(Behavior::Fail(vec![], failure));
@@ -216,7 +216,7 @@ fn job_3_3a_a_failed_job_answers_its_error_to_each_collection() {
     let requested = job_id.to_string();
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let refused = harness.runtime.block_on(collected).unwrap_err();
     assert_eq!(refused.code.as_str(), "ACC_EXD_SOURCE_UNAVAILABLE");
     assert_eq!(refused.request_id, received.request_id.into());
@@ -227,18 +227,18 @@ fn api_3_3_a_client_that_does_not_take_the_format_of_the_job_collects_nothing() 
     let (harness, store, job_id) = stored(&query_body(r#", "result_format": "json""#));
     let (received, caller) = (harness.receive(), Harness::background());
     let requested = job_id.to_string();
-    let arrow = |format| format == ResultFormat::Arrow;
+    let arrow = |format| format == Collected::Result(ResultFormat::Arrow);
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, arrow);
+        .collect(&received, &caller, (&requested, Collecting::Job), arrow);
     let refused = harness.runtime.block_on(collected).unwrap_err();
     assert_eq!(refused.code.as_str(), "ACC_API_NOT_ACCEPTABLE");
     assert_eq!(store.state(job_id), "succeeded");
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let (format, _) = harness.runtime.block_on(collected).unwrap();
-    assert_eq!(format, ResultFormat::Json);
+    assert_eq!(format, Collected::Result(ResultFormat::Json));
 }
 
 // Covers: behavior/jobs/background.md#11
@@ -262,7 +262,7 @@ fn job_3_4_a_collection_that_began_ends() {
     let requested = job_id.to_string();
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let (_, stream) = harness.runtime.block_on(collected).unwrap();
     harness.clock.advance(Duration::from_mins(2));
     harness.until(|| store.state(job_id) == "expired");
@@ -307,7 +307,7 @@ fn job_3_6_a_part_that_does_not_verify_is_not_delivered() {
 #[test]
 fn rec_2_8_a_job_in_json_has_at_most_10000_rows() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     harness.start_jobs();
     *harness.limits.max_rows.lock().unwrap() = Some(1_000_000);
     let many = (0..10_001).collect();
@@ -323,7 +323,7 @@ fn rec_2_8_a_job_in_json_has_at_most_10000_rows() {
 #[test]
 fn job_3_3_a_result_without_rows_is_collected() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::new().with_jobs(&store, JOBS);
+    let harness = Harness::new().with_jobs(&store, &JOBS);
     harness.start_jobs();
     harness.executor.set(Behavior::Rows(vec![]));
     let job_id = harness.create(&query_body(""));
@@ -335,7 +335,7 @@ fn job_3_3_a_result_without_rows_is_collected() {
 #[test]
 fn job_4_2_a_job_has_the_limits_of_its_lane_and_their_errors() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     *harness.limits.max_rows.lock().unwrap() = Some(40);
     let failure = ExecutionFailure::Execution(ExecutionCode::ResultRowsExceeded);
     harness.executor.set(Behavior::Fail(vec![], failure));
@@ -349,7 +349,7 @@ fn job_4_2_a_job_has_the_limits_of_its_lane_and_their_errors() {
 #[test]
 fn job_4_4_the_result_of_a_job_is_in_the_cache_too() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = Harness::versioned().with_jobs(&store, JOBS);
+    let harness = Harness::versioned().with_jobs(&store, &JOBS);
     harness.start_jobs();
     let job_id = harness.create(&query_body(""));
     harness.until(|| store.state(job_id) == "succeeded");

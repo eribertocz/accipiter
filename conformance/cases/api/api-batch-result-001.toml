@@ -1,0 +1,58 @@
+# The result of a batch is of who asked for it, for five minutes.
+id = "api-batch-result-001"
+rules = ["API-5.3", "API-5.4"]
+rows = [
+  "doors/api/batch.md#3",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_batch"
+with = { session = "${ticket}", requests = [{ query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }] }
+expect = { status = "ok", save = { request = "$.request_ids[0]" } }
+
+[[steps]]
+id = "nonexistent"
+as = "analyst-north-colleague"
+call = "get_batch_result"
+with = { id = "01980000-0000-7000-8000-000000000000" }
+expect = { status = "ACC_REC_REQUEST_NOT_FOUND" }
+
+[[steps]]
+id = "of-another-user"
+as = "analyst-north-colleague"
+call = "get_batch_result"
+with = { id = "${request}" }
+expect = { status = "ACC_REC_REQUEST_NOT_FOUND", identical_to = "nonexistent" }
+
+[[steps]]
+id = "mine"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${request}" }
+expect = { status = "ok" }
+
+[[steps]]
+id = "five-minutes"
+do = "advance_clock"
+with = { seconds = 301 }
+
+[[steps]]
+id = "discarded"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${request}" }
+expect = { status = "ACC_REC_REQUEST_NOT_FOUND" }

@@ -359,7 +359,7 @@ impl Harness {
     /// Starts a door that offers jobs and idempotency keys, in the stores it gives; its jobs have
     /// `settings`, and it holds `held_bytes` of an `arrow` result (JOB-1.6, API-3.5).
     pub fn start_with_jobs(
-        settings: JobSettings,
+        settings: &JobSettings,
         held_bytes: usize,
     ) -> (Self, Arc<MemoryJobs>, Arc<MemoryKeys>) {
         let (jobs, keys) = (
@@ -372,7 +372,7 @@ impl Harness {
             ..self::settings(Mode::Direct, "127.0.0.1:0".parse().unwrap())
         };
         let door = Self::launch(door, None, |path| {
-            path.with_jobs(store, settings).with_idempotency(kept)
+            path.with_jobs(store, *settings).with_idempotency(kept)
         });
         (door, jobs, keys)
     }

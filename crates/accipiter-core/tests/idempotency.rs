@@ -257,7 +257,7 @@ fn rec_10_3a_a_request_that_is_refused_after_it_took_its_key_frees_it() {
 
 /// A replica with jobs and keys, which runs none yet.
 fn with_jobs(keys: &Arc<MemoryKeys>) -> (Harness, Arc<MemoryJobs>) {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     (harness.with_keys(keys), store)
 }
 
@@ -367,7 +367,7 @@ fn rec_10_3a_who_joined_a_creation_that_is_refused_is_refused_too() {
         queue_length: 0,
         ..JOBS
     };
-    let harness = Harness::new().with_jobs(&store, settings).with_keys(&keys);
+    let harness = Harness::new().with_jobs(&store, &settings).with_keys(&keys);
     let (first, second) = (harness.receive(), harness.receive());
     let (caller, body) = (Harness::background(), request(&query_body(KEY)));
     let refused = harness.runtime.block_on(async {
@@ -389,7 +389,7 @@ fn rec_10_3a_who_joined_a_query_that_cannot_move_gets_its_timeout() {
         queue_length: 0,
         ..JOBS
     };
-    let harness = Harness::new().with_jobs(&store, settings);
+    let harness = Harness::new().with_jobs(&store, &settings);
     let harness = harness.with_keys(&Arc::default());
     let timeout = ExecutionCode::TimeLimitExceeded;
     let failure = ExecutionFailure::Execution(timeout);

@@ -128,21 +128,40 @@ fn api_request(function: &Function, mut arguments: Map<String, Value>) -> Reques
     }
 }
 
-/// The body of a `POST`. A question takes what its contract requires of every request, unless
-/// the case gives it.
+/// The body of a `POST`. Every question in it takes what its contract requires of a request,
+/// unless the case gives it.
 fn api_body(function: &Function, mut arguments: Map<String, Value>) -> Option<String> {
     if function.name == "query" {
-        for (name, value) in [
-            ("contract", "accipiter.request"),
-            ("contract_version", "1.0.0"),
-            ("result_format", "json"),
-        ] {
-            arguments
-                .entry(name)
-                .or_insert_with(|| Value::String(value.to_owned()));
-        }
+        complete(&mut arguments, "json");
+    }
+    // An export is of an Arrow result (JOB-5.1).
+    let format = if function.name == "create_export" {
+        "arrow"
+    } else {
+        "json"
+    };
+    if let Some(Value::Object(question)) = arguments.get_mut("request") {
+        complete(question, format);
+    }
+    if let Some(Value::Array(questions)) = arguments.get_mut("requests") {
+        let questions = questions.iter_mut().filter_map(Value::as_object_mut);
+        questions.for_each(|question| complete(question, format));
     }
     (!arguments.is_empty()).then(|| Value::Object(arguments).to_string())
+}
+
+/// Gives `question` the members that its contract requires and it does not have, the
+/// `result_format` being `format`.
+fn complete(question: &mut Map<String, Value>, format: &str) {
+    for (name, value) in [
+        ("contract", "accipiter.request"),
+        ("contract_version", "1.0.0"),
+        ("result_format", format),
+    ] {
+        question
+            .entry(name)
+            .or_insert_with(|| Value::String(value.to_owned()));
+    }
 }
 
 /// `value` as a header, a path or a query string writes it.
@@ -211,7 +230,9 @@ fn api_reply(answer: &Answer) -> Option<Read> {
     }
     let mut document: Value = serde_json::from_slice(&answer.body).ok()?;
     if !is_problem(answer) {
-        return (answer.status == 200).then_some((document, None));
+        return [200, 202]
+            .contains(&answer.status)
+            .then_some((document, None));
     }
     let members = document.as_object_mut()?;
     if members.get("status")?.as_u64() != Some(u64::from(answer.status)) {
@@ -251,7 +272,29 @@ mod tests {
     }
 
     #[test]
+    fn cfs_3_2_each_question_of_a_body_has_what_its_contract_requires() {
+        let body = |name, arguments: Value| -> Value {
+            serde_json::from_str(&request(name, &arguments).body.unwrap()).unwrap()
+        };
+        let whole = |format: &str| json!({"contract": "accipiter.request", "contract_version": "1.0.0", "result_format": format});
+        let batch = body(
+            "create_batch",
+            json!({"requests": [{}, {"result_format": "arrow"}]}),
+        );
+        assert_eq!(batch, json!({"requests": [whole("json"), whole("arrow")]}));
+        let pages = body("create_pages", json!({"request": {}, "page_rows": 1}));
+        assert_eq!(pages, json!({"request": whole("json"), "page_rows": 1}));
+        let export = body("create_export", json!({"request": {}, "format": "csv"}));
+        assert_eq!(export, json!({"request": whole("arrow"), "format": "csv"}));
+    }
+
+    #[test]
     fn cfs_3_2_the_arguments_go_where_the_route_takes_them() {
+        let asked = request("get_page", &json!({"id": "a", "n": 2}));
+        assert_eq!(
+            (asked.method, asked.path.as_str()),
+            ("GET", "/v1/pages/a/2")
+        );
         let asked = request("get_receipt", &json!({"request_id": "a/b"}));
         assert_eq!(
             (asked.method, asked.path.as_str()),

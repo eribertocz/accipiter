@@ -1,5 +1,7 @@
 //! What is kept of a job: what it asks, which never changes, and its state (JOB-1.2, JOB-2.1).
 
+use std::num::NonZeroU64;
+
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
@@ -39,19 +41,72 @@ pub struct JobPin {
     pub time_zone: String,
 }
 
+/// The form of an exported file (JOB-5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// An Apache Parquet file.
+    Parquet,
+    /// An Arrow IPC file.
+    Arrow,
+}
+
+/// What a job computes its result for, which says how the result is stored and who delivers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobWork {
+    /// A background query (JOB-4).
+    Query,
+    /// An export to a file (JOB-5).
+    Export(ExportFormat),
+    /// A set of pages of at most these rows each (JOB-6).
+    Pages(NonZeroU64),
+    /// A request of a batch (API-5), which is no job for a client.
+    Batch,
+}
+
+impl JobWork {
+    /// The kind that a client sees.
+    #[must_use]
+    pub const fn kind(self) -> JobKind {
+        match self {
+            Self::Query | Self::Batch => JobKind::Query,
+            Self::Export(_) => JobKind::Export,
+            Self::Pages(_) => JobKind::Pages,
+        }
+    }
+
+    /// Whether it waits for a worker process of the lane `background`. A request of a batch waits
+    /// for a simultaneous request of its user instead, and runs in the lane of its caller
+    /// (API-5.1a).
+    #[must_use]
+    pub const fn waits_in_background(self) -> bool {
+        !matches!(self, Self::Batch)
+    }
+}
+
+/// The lane in which a replica runs a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobPlace {
+    /// The lane `background`.
+    Background,
+    /// The lane of its caller: a request of a batch (API-5.1a), and a set of pages while the
+    /// request that creates it runs (JOB-6.2a).
+    Caller,
+}
+
 /// The state of a job, as the replicas share it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobRecord {
     /// Its identifier: the `request_id` of the request that created it (JOB-1.2a).
     pub job_id: RequestId,
-    /// Its kind.
-    pub kind: JobKind,
+    /// What its result is for.
+    pub work: JobWork,
     /// Whose job it is.
     pub owner: RequestOwner,
     /// When it was created.
     pub created_at: UtcTimestamp,
-    /// The publication it pinned, for its withdrawal (JOB-3.5).
-    pub manifest_id: ManifestId,
+    /// The publication it pinned, for its withdrawal (JOB-3.5). `None` for a request of a batch
+    /// that was refused before it pinned one.
+    pub manifest_id: Option<ManifestId>,
     /// How many times a replica took it.
     pub runs: u32,
     /// How many of those were interrupted (JOB-2.3).
@@ -111,6 +166,8 @@ pub enum JobPhase {
 /// A job that a replica runs, as it last renewed it (JOB-2.3a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JobRun {
+    /// The lane in which it runs.
+    pub place: JobPlace,
     /// When it started.
     pub started_at: UtcTimestamp,
     /// How many times the replica wrote this state since it took the job.
@@ -119,6 +176,16 @@ pub struct JobRun {
     pub rows: u64,
     /// The bytes that its stored parts take.
     pub stored_bytes: u64,
+}
+
+/// A run of consecutive parts of a set of pages that is read by itself: an Arrow IPC stream with
+/// some of the rows of the result (JOB-6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Segment {
+    /// Its parts.
+    pub parts: u64,
+    /// Its rows.
+    pub rows: u64,
 }
 
 /// The stored result of a job (JOB-1.4a).
@@ -146,6 +213,29 @@ pub struct StoredResult {
     pub engine_version: String,
     /// When it expires (JOB-3.4).
     pub expires_at: UtcTimestamp,
+    /// The segments of a set of pages, in order, which hold all its parts; empty for any other
+    /// result.
+    pub segments: Vec<Segment>,
+}
+
+impl JobRecord {
+    /// Whether it is in the queue of the lane `background` (JOB-2.2a).
+    #[must_use]
+    pub const fn is_queued_in_background(&self) -> bool {
+        matches!(self.phase, JobPhase::Queued { .. }) && self.work.waits_in_background()
+    }
+
+    /// Whether it runs in the lane `background`.
+    #[must_use]
+    pub const fn runs_in_background(&self) -> bool {
+        matches!(
+            self.phase,
+            JobPhase::Running(JobRun {
+                place: JobPlace::Background,
+                ..
+            })
+        )
+    }
 }
 
 impl JobPhase {
@@ -215,6 +305,7 @@ mod tests {
     fn job_2_1_the_last_four_states_are_final() {
         let at = UtcTimestamp::from_unix_nanoseconds(0);
         let run = JobRun {
+            place: JobPlace::Background,
             started_at: at,
             renewals: 0,
             rows: 0,

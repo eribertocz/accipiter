@@ -145,6 +145,7 @@ fn receipt_facts(
         columns: facts.columns.clone(),
         rows: obtained.facts.rows,
         fingerprint: obtained.facts.fingerprint.clone(),
+        page_fingerprint: started.question.page_fingerprint(),
         dialect: facts.dialect.clone(),
         engine_version: match started.question.collected() {
             Some(collected) => collected.result.engine_version.clone(),

@@ -354,10 +354,12 @@ fn idn_11_8_an_identity_rejection_is_recorded_with_its_exact_code_and_no_token()
 fn rec_11_1_a_request_rejected_at_stage_1_is_recorded_by_the_door() {
     let harness = Harness::new();
     let received = harness.receive();
-    let document = accipiter_contracts::stage_one::Rejection::QueryOrSql
-        .error(received.request_id)
-        .document()
-        .unwrap();
+    let document = accipiter_contracts::stage_one::Rejection::QueryOrSql {
+        location: String::new(),
+    }
+    .error(received.request_id)
+    .document()
+    .unwrap();
     harness
         .runtime
         .block_on(harness.path.record_rejected(&received, None, &document));

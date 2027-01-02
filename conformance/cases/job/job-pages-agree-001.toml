@@ -1,0 +1,47 @@
+# The pages of a set are of the result computed when it was created, whatever Mergus publishes
+# between one and the next, and each one carries the fingerprint of the whole and its own.
+id = "job-pages-agree-001"
+rules = ["JOB-6.1", "JOB-6.2", "JOB-6.2a", "JOB-6.3", "JOB-6.5", "RCP-3.7"]
+rows = [
+  "behavior/jobs/pages.md#1",
+  "behavior/receipt/result-fingerprint.md#8",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_pages"
+with = { page_rows = 1, request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } } }
+expect = { status = "ok", save = { set = "$.job.job_id", total = "$.first_page.receipt.result.fingerprint", first = "$.first_page.receipt.result.page_fingerprint" } }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"
+with = { manifest = "0dafccfdf887ecf5cb44fcc17f5523f6" }
+
+[[steps]]
+id = "first"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 1 }
+expect = { status = "ok", fingerprint = "${total}" }
+
+[[steps]]
+id = "second"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 2 }
+expect = { status = "ok", fingerprint = "${total}", absent = ["${first}"] }
+
+[[steps]]
+id = "first-again"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 1 }
+expect = { status = "ok", fingerprint = "${total}" }
