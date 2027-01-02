@@ -127,7 +127,7 @@ What each version needs from them:
 | 0.11.0, if published | A delivery check, `ornis-delivery`, that knows C6 1.2 (#348) | `ornis` 0.4.0 |
 | 0.11.0, if published | Whether a metric adds and whether higher is better (menura#1008) | Menura 1.9.0 |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 |
-| After the MVP | The permissions document, `menura.permissions` 1.0.0 (decision 0131) | Menura 1.9.0 |
+| After the MVP | The permissions document, `menura.permissions` 1.0.0 (decisions 0131 and 0142) | The version of Menura that publishes it, without a date |
 | After the MVP | A pointer and a complete manifest for each draft, with its author, state, expiry and the publication it starts from (decision 0130) | Mergus, not requested yet |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 |
@@ -169,7 +169,7 @@ What each version needs from them:
 | 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
 | 1.x | mTLS | — |
 | 1.x, first | Break down a change by dimensions, and what is usual for a metric (#505, REQ-3.13 and REQ-3.16) | Menura: the compiled form of both |
-| 1.x, the first after Menura 1.9.0 | The permissions document: who sees what, apart from the model, stored and activated by Accipiter and written by Ceyx (decision 0131) | Menura 1.9.0 |
+| 1.x, the first after Menura publishes it | The permissions document: who sees what, apart from the model, stored and activated by Accipiter and written by Ceyx (decisions 0131 and 0142) | Menura: the document, without a date |
 | 1.x | Sessions over data that Mergus has not published, for its author and its reviewers (decision 0130) | Mergus: the documents of a draft |
 | No version yet | The Apache Ossie REST API over the registered models, off by default: first reading and validating, later writing (decision 0122) | Ossie: an official release that includes the API; for writing, also a client that needs it |
 | No version yet | Ontology questions: a question over a model's map of concepts and relationships, which Menura lowers to an ordinary query; Accipiter executes it under every existing rule and offers it through the doors (decision 0110) | The three conditions of decision 0110; the maintainer's decision |
