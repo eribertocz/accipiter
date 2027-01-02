@@ -47,7 +47,7 @@ impl Kept {
             seq,
             identity: identity(),
             body: r#"{"contract":"accipiter.request","contract_version":"1.0.0","query":{"metrics":["sales.n"]}}"#.to_owned(),
-            fingerprint: "acc-fp1:one".to_owned(),
+            fingerprint: "acc-fp2:one".to_owned(),
             plan_hash: "a".repeat(64),
             producer: PRODUCER.to_owned(),
             end: Some(json!({

@@ -1,10 +1,10 @@
-//! The upgrade from the previous version (ADM-8.3, TST-2.14): the release binary of `v0.9.0` writes
+//! The upgrade from the previous version (ADM-8.3, TST-2.14): the release binary of `v0.10.0` writes
 //! queries with their audit log, kept receipts, receipt keys and an active model in the real
 //! stores of TST-3.6, and stops; only then the binary built from the branch starts over the same
 //! places, and reads all of it.
 //!
-//! The binaries of 0.9.0 are the ones of its release, checked against the sums that the release
-//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.9.0 is built
+//! The binaries of 0.10.0 are the ones of its release, checked against the sums that the release
+//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.10.0 is built
 //! from source or committed.
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`. Each run has its own catalog, environment and model version, so runs
@@ -137,6 +137,41 @@ fn assert_served_to_its_owner(reader: &Replica, kept: &Kept) {
     assert_eq!(other.json()["code"], "ACC_RCP_NOT_FOUND");
 }
 
+/// The answer of `replica` to [`USER`], who posts `body` to `path`, which is 200.
+fn posted(replica: &Replica, path: &str, body: &Value) -> Value {
+    let user = token(replica.address, &["accipiter:query"]);
+    let body = body.to_string();
+    let answer = send(replica.address, "POST", path, Some(&user), Some(&body));
+    assert_eq!(answer.status, 200, "{}: {}", replica.name, answer.text());
+    answer.json()
+}
+
+/// Asserts what the branch says of `earlier`, a receipt the previous version kept with a
+/// fingerprint of another algorithm: its signature is valid, and next to a new receipt of the same
+/// question its result is neither the same nor another (RCP-3.4a).
+fn assert_another_algorithm(current: &Replica, earlier: &Kept) {
+    let verified = posted(
+        current,
+        "/v1/receipts/verify",
+        &json!({"receipt": earlier.receipt}),
+    );
+    assert_eq!(verified["valid"], true, "{verified}");
+    assert_eq!(verified["trustworthy"], true, "{verified}");
+    let new = query_kept(current);
+    for (kept, prefix) in [(earlier, "acc-fp1:"), (&new, "acc-fp2:")] {
+        let payload = jws_part(&kept.receipt, 1);
+        let fingerprint = payload["result"]["fingerprint"].as_str().unwrap();
+        assert!(fingerprint.starts_with(prefix), "{fingerprint}");
+    }
+    let compared = posted(
+        current,
+        "/v1/receipts/compare",
+        &json!({"first": earlier.request_id, "second": new.request_id}),
+    );
+    assert_eq!(compared["same_result"], Value::Null, "{compared}");
+    assert_eq!(compared["differences"], json!([]), "{compared}");
+}
+
 /// The receipt key that `replica` publishes for the receipt `receipt` (RCP-4.3).
 fn published_key(replica: &Replica, receipt: &str) -> Value {
     let path = "/.well-known/accipiter-receipt-keys";
@@ -224,8 +259,9 @@ fn tst_1_1_a_freshly_copied_binary_runs_at_once_while_other_threads_start_proces
 }
 
 // Covers: behavior/admin/operations.md#4a
+// Covers: behavior/receipt/result-fingerprint.md#9
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.9.0 binaries"]
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.10.0 binaries"]
 fn adm_8_3_tst_2_14_the_branch_reads_all_that_the_previous_version_wrote_before_it_stopped() {
     let Some(inputs) = Inputs::find() else {
         return;
@@ -250,6 +286,7 @@ fn adm_8_3_tst_2_14_the_branch_reads_all_that_the_previous_version_wrote_before_
     let read = published_key(&current, &kept.receipt);
     assert_eq!(read["x"], key["x"]);
     assert!(verifies_with(&kept.receipt, &read));
+    assert_another_algorithm(&current, &kept);
     audit::assert_requests_found(&current, &[&asked, &kept.request_id]);
     audit::assert_audit_log_intact(&current);
     current.stop();

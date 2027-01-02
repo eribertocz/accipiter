@@ -392,7 +392,7 @@ fn aud_3_5c_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
             "rows": 12,
             "bytes": 340,
             "cache": false,
-            "result_fingerprint": "acc-fp1:invented",
+            "result_fingerprint": "acc-fp2:invented",
             "receipt_id": "receipt-1",
             "shared_execution": false,
         })
@@ -574,7 +574,7 @@ fn end(number: u16, status: Status) -> RequestEnd {
             rows: 12,
             bytes: 340,
             cache: false,
-            result_fingerprint: "acc-fp1:invented".to_owned(),
+            result_fingerprint: "acc-fp2:invented".to_owned(),
             receipt_id: "receipt-1".to_owned(),
             shared_execution: false,
         }),

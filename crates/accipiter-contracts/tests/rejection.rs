@@ -122,6 +122,24 @@ fn con_1_4_unknown_field_is_kept_where_the_schema_allows_additional_properties()
 }
 
 #[test]
+fn rcp_3_4a_a_receipt_has_a_fingerprint_of_this_version_or_of_an_earlier_one() {
+    let with_fingerprint = |fingerprint: &str| {
+        let mut document = example("receipt");
+        document["result"]["fingerprint"] = json!(fingerprint);
+        document
+    };
+    for fingerprint in ["acc-fp2:ab", "acc-fp1:ab"] {
+        let document = with_fingerprint(fingerprint);
+        let receipt = read_value::<Receipt>(&document).unwrap();
+        assert_eq!(serde_json::to_value(&receipt).unwrap(), document);
+    }
+    for fingerprint in ["acc-fp3:ab", "acc-fp2", "ab", ""] {
+        let read = read_value::<Receipt>(&with_fingerprint(fingerprint));
+        assert!(read.is_err(), "{fingerprint}");
+    }
+}
+
+#[test]
 fn con_1_2_request_needs_exactly_one_of_query_and_sql() {
     let mut both = example("request");
     both["sql"] = json!("SELECT 1");

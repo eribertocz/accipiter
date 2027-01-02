@@ -62,20 +62,40 @@ fn rcp_6_3a_the_saved_result_matches_its_fingerprint_whatever_its_batches() {
         zones(&["South", "East"], &[7, 9]),
     ]);
     let fingerprint = expected(&[("South", 7), ("North", 1250), ("East", 9)]);
-    assert_eq!(stream_has_fingerprint(&bytes, &fingerprint), Ok(true));
+    assert_eq!(
+        check_stream_fingerprint(&bytes, &fingerprint),
+        Ok(FingerprintCheck::Matches)
+    );
 }
 
 #[test]
 fn rcp_6_3a_one_row_changed_differs() {
     let bytes = stream(&[zones(&["North", "South"], &[1250, 8])]);
     let fingerprint = expected(&[("North", 1250), ("South", 7)]);
-    assert_eq!(stream_has_fingerprint(&bytes, &fingerprint), Ok(false));
+    assert_eq!(
+        check_stream_fingerprint(&bytes, &fingerprint),
+        Ok(FingerprintCheck::Differs)
+    );
 }
 
 #[test]
 fn rcp_6_3a_a_file_that_is_not_an_arrow_stream_cannot_be_read() {
     assert_eq!(
-        stream_has_fingerprint(b"zone,count\nNorth,1\n", "acc-fp1:00"),
+        check_stream_fingerprint(b"zone,count\nNorth,1\n", "acc-fp2:00"),
+        Err(StreamUnreadable)
+    );
+}
+
+#[test]
+fn rcp_3_4a_a_fingerprint_of_an_earlier_version_is_of_another_algorithm() {
+    let earlier = format!("acc-fp1:{}", "0".repeat(64));
+    let bytes = stream(&[zones(&["North"], &[1250])]);
+    assert_eq!(
+        check_stream_fingerprint(&bytes, &earlier),
+        Ok(FingerprintCheck::AnotherAlgorithm)
+    );
+    assert_eq!(
+        check_stream_fingerprint(b"zone,count\nNorth,1\n", &earlier),
         Err(StreamUnreadable)
     );
 }
@@ -107,7 +127,7 @@ fn rcp_6_3a_a_128_bit_integer_is_read_signed_or_unsigned() {
         .unwrap();
     let fingerprint = accumulator.finish().as_str().to_owned();
     assert_eq!(
-        stream_has_fingerprint(&stream(&[batch]), &fingerprint),
-        Ok(true)
+        check_stream_fingerprint(&stream(&[batch]), &fingerprint),
+        Ok(FingerprintCheck::Matches)
     );
 }

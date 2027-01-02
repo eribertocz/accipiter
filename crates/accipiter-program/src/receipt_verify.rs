@@ -13,7 +13,8 @@ use std::path::Path;
 
 use accipiter_core::interfaces::KeyStanding;
 use accipiter_receipt::{
-    CompactReceipt, PublishedKeys, VerifiedReceipt, stream_has_fingerprint, verify_receipt,
+    CompactReceipt, FingerprintCheck, PublishedKeys, VerifiedReceipt, check_stream_fingerprint,
+    verify_receipt,
 };
 
 use crate::command_line::ReceiptFiles;
@@ -56,11 +57,11 @@ fn verify(files: &ReceiptFiles) -> Result<Printed, &'static str> {
             });
         }
     };
-    let matches = match &result {
-        Some(bytes) => Some(fingerprint_matches(bytes, &verified)?),
+    let fingerprint = match &result {
+        Some(bytes) => Some(fingerprint_check(bytes, &verified)?),
         None => None,
     };
-    Ok(lines(&verified, matches))
+    Ok(lines(&verified, fingerprint))
 }
 
 /// The text of `path` without one final line break.
@@ -75,25 +76,32 @@ fn read_text(path: &Path) -> Option<String> {
     Some(text)
 }
 
-/// Whether the result `bytes` has the fingerprint of `verified` (RCP-3).
-fn fingerprint_matches(bytes: &[u8], verified: &VerifiedReceipt) -> Result<bool, &'static str> {
+/// How the fingerprint of `verified` stands with that of the result `bytes` (RCP-3).
+fn fingerprint_check(
+    bytes: &[u8],
+    verified: &VerifiedReceipt,
+) -> Result<FingerprintCheck, &'static str> {
     let fingerprint = verified.receipt.result.fingerprint.as_str();
-    stream_has_fingerprint(bytes, fingerprint).map_err(|_| "--result")
+    check_stream_fingerprint(bytes, fingerprint).map_err(|_| "--result")
 }
 
 /// The lines of a receipt whose signature is valid: the key, then the fingerprint if compared.
-fn lines(verified: &VerifiedReceipt, matches: Option<bool>) -> Printed {
+fn lines(verified: &VerifiedReceipt, fingerprint: Option<FingerprintCheck>) -> Printed {
     let (key, in_force) = match verified.standing {
         KeyStanding::InForce => ("in force", true),
         KeyStanding::Revoked | KeyStanding::RevokedLater => ("revoked", false),
         KeyStanding::BeforeItSigned => ("not in force", false),
     };
     let mut text = format!("signature: valid\nkey: {key}\n");
-    if let Some(matches) = matches {
-        let word = if matches { "matches" } else { "differs" };
+    if let Some(check) = fingerprint {
+        let word = match check {
+            FingerprintCheck::Matches => "matches",
+            FingerprintCheck::Differs => "differs",
+            FingerprintCheck::AnotherAlgorithm => "another algorithm",
+        };
         let _ = writeln!(text, "fingerprint: {word}");
     }
-    let positive = in_force && matches.unwrap_or(true);
+    let positive = in_force && fingerprint.is_none_or(|check| check == FingerprintCheck::Matches);
     Printed {
         text,
         status: u8::from(!positive),

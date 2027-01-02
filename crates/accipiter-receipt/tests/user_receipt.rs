@@ -66,7 +66,7 @@ fn rcp_2_1_the_receipt_has_every_field_of_the_contract() {
 fn rcp_2_1_each_field_holds_its_input() {
     let receipt = built();
     assert_eq!(receipt["contract"], "accipiter.receipt");
-    assert_eq!(receipt["contract_version"], "1.0.0");
+    assert_eq!(receipt["contract_version"], "1.1.0");
     assert_eq!(receipt["model"], "mh-4f2a");
     assert_eq!(
         receipt["reference_time"],

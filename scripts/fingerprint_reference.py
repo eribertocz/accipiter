@@ -1,8 +1,9 @@
-"""Second, independent implementation of the result fingerprint `acc-fp1` (RCP-3.3b).
+"""Second, independent implementation of the result fingerprint `acc-fp2` (RCP-3.3b).
 
 It computes the fixed vectors of `conformance/golden/fingerprint/`, which the Rust implementation
-of `accipiter-receipt` MUST reproduce. It uses only the standard library (`hashlib`, `hmac`) and
-shares no code with the Rust implementation.
+of `accipiter-receipt` MUST reproduce. It shares no code with the Rust implementation: the
+hashes come from the standard library (`hashlib`), and AES-256 in counter mode from the program
+`openssl` of the machine, since the standard library has no cipher.
 
 A vector is a JSON file with `columns`, `rows` and `fingerprint`:
 
@@ -21,18 +22,18 @@ vector's `fingerprint` is the one computed here, prints `ok fingerprint-referenc
 line per vector, and exits with 1 on a failure. With `--write` it stores the computed fingerprints.
 """
 import hashlib
-import hmac
 import json
 import math
 import pathlib
 import struct
+import subprocess
 import sys
 
-SALT = b"acc-fp1"
-INFO = b"acc-fp1 lthash32"
+DOMAIN = b"acc-fp2"
+KEY_BYTES = 32
 LANES = 1024
 LANE_BYTES = 4
-PREFIX = "acc-fp1:"
+PREFIX = "acc-fp2:"
 VECTORS = pathlib.Path(__file__).resolve().parent.parent / "conformance" / "golden" / "fingerprint"
 CANONICAL_NAN = 0x7FF8000000000000
 
@@ -41,21 +42,31 @@ class EncodingError(ValueError):
     """A value or a column that the construction cannot encode."""
 
 
-def hkdf_sha512(key_material, length):
-    """Return `length` bytes of HKDF-SHA-512 (RFC 5869) with the salt and info of `acc-fp1`."""
-    pseudorandom_key = hmac.new(SALT, key_material, hashlib.sha512).digest()
-    output, block, counter = b"", b"", 1
-    while len(output) < length:
-        block = hmac.new(pseudorandom_key, block + INFO + bytes([counter]), hashlib.sha512).digest()
-        output += block
-        counter += 1
-    return output[:length]
+class CipherError(RuntimeError):
+    """The program `openssl` is missing or refused to encrypt."""
+
+
+def key_stream(key, counter, length):
+    """Return `length` bytes of the key stream of AES-256 in counter mode (NIST SP 800-38A) from
+    the counter block `counter` on: as many zero bytes, encrypted by `openssl`.
+
+    The key is public, since it derives from data that the vectors publish: it may be an argument.
+    """
+    command = ["openssl", "enc", "-aes-256-ctr", "-K", key.hex(), "-iv", counter.hex()]
+    try:
+        finished = subprocess.run(command, input=bytes(length), capture_output=True, check=False)
+    except OSError as error:
+        raise CipherError(f"openssl cannot run: {error}") from None
+    if finished.returncode != 0 or len(finished.stdout) != length:
+        raise CipherError(f"openssl failed: {finished.stderr.decode(errors='replace').strip()}")
+    return finished.stdout
 
 
 def element_hash(encoded_row):
     """Return the 1024 little-endian 32-bit lanes of the element hash of one encoded row."""
-    expanded = hkdf_sha512(encoded_row, LANES * LANE_BYTES)
-    return list(struct.unpack(f"<{LANES}I", expanded))
+    seed = hashlib.sha384(DOMAIN + encoded_row).digest()
+    stream = key_stream(seed[:KEY_BYTES], seed[KEY_BYTES:], LANES * LANE_BYTES)
+    return list(struct.unpack(f"<{LANES}I", stream))
 
 
 def signed(number, width, low, high):
@@ -151,7 +162,7 @@ def schema_hash(columns):
 
 
 def fingerprint(columns, rows):
-    """Return the `acc-fp1:` fingerprint of a result."""
+    """Return the `acc-fp2:` fingerprint of a result."""
     lanes = [0] * LANES
     for row in rows:
         if len(row) != len(columns):
@@ -202,7 +213,10 @@ def main(arguments):
     if should_write:
         write(directory)
         return 0
-    messages = failures(directory)
+    try:
+        messages = failures(directory)
+    except CipherError as error:
+        messages = [f"RCP-3.3b: {error}"]
     if messages:
         print("FAIL fingerprint-reference")
         for message in messages:

@@ -13,7 +13,7 @@ use arrow::ipc::reader::StreamReader;
 
 use crate::arrow_rows::rows;
 use crate::fingerprint::{
-    Column, FingerprintAccumulator, FloatBits, IntegerBits, LogicalType, TimestampPrecision,
+    Column, FingerprintAccumulator, FloatBits, IntegerBits, LogicalType, PREFIX, TimestampPrecision,
 };
 
 /// The most columns that read both ways; a stream with more is not read.
@@ -24,13 +24,28 @@ const AMBIGUOUS_MAX: u32 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamUnreadable;
 
-/// Whether the result of the Arrow IPC stream `bytes` has the fingerprint `fingerprint`
-/// (RCP-3, RCP-6.3a).
+/// How a fingerprint stands with the one computed over a saved result (RCP-6.3a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FingerprintCheck {
+    /// The result has that fingerprint.
+    Matches,
+    /// The result has another one.
+    Differs,
+    /// The fingerprint is of an algorithm this version does not compute (RCP-3.4a).
+    AnotherAlgorithm,
+}
+
+/// How `fingerprint` stands with that of the result of the Arrow IPC stream `bytes` (RCP-3,
+/// RCP-6.3a).
 ///
 /// # Errors
 ///
-/// [`StreamUnreadable`] when `bytes` cannot be read as a result.
-pub fn stream_has_fingerprint(bytes: &[u8], fingerprint: &str) -> Result<bool, StreamUnreadable> {
+/// [`StreamUnreadable`] when `bytes` cannot be read as a result, whatever the algorithm of
+/// `fingerprint`.
+pub fn check_stream_fingerprint(
+    bytes: &[u8],
+    fingerprint: &str,
+) -> Result<FingerprintCheck, StreamUnreadable> {
     let schema = StreamReader::try_new(Cursor::new(bytes), None)
         .map_err(|_| StreamUnreadable)?
         .schema();
@@ -38,15 +53,17 @@ pub fn stream_has_fingerprint(bytes: &[u8], fingerprint: &str) -> Result<bool, S
     for columns in readings(&schema)? {
         if let Some(computed) = fingerprint_as(bytes, &columns) {
             if computed == fingerprint {
-                return Ok(true);
+                return Ok(FingerprintCheck::Matches);
             }
             readable = true;
         }
     }
-    if readable {
-        Ok(false)
-    } else {
+    if !readable {
         Err(StreamUnreadable)
+    } else if fingerprint.starts_with(PREFIX) {
+        Ok(FingerprintCheck::Differs)
+    } else {
+        Ok(FingerprintCheck::AnotherAlgorithm)
     }
 }
 

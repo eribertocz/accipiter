@@ -125,10 +125,10 @@ fn rcp_6_7a_requests_that_differ_only_in_a_personal_filter_value_differ_in_query
     let harness = Harness::new();
     let mut first = Kept::new(FIRST, 7);
     first.body = WITH_FILTER.to_owned();
-    first.fingerprint = "acc-fp1:ana".to_owned();
+    first.fingerprint = "acc-fp2:ana".to_owned();
     let mut second = Kept::new(SECOND, 9);
     second.body = OTHER_FILTER.to_owned();
-    second.fingerprint = "acc-fp1:luis".to_owned();
+    second.fingerprint = "acc-fp2:luis".to_owned();
     harness.keep(&first);
     harness.keep(&second);
     let answer = compare(&harness, &identity(), FIRST, SECOND).unwrap();
@@ -138,6 +138,32 @@ fn rcp_6_7a_requests_that_differ_only_in_a_personal_filter_value_differ_in_query
     assert!(!text.contains("ana@example.com"), "{text}");
     assert!(!text.contains("luis@example.com"), "{text}");
     assert_eq!(harness.regeneration.history.unseals(), 2);
+}
+
+// Covers: behavior/receipt/result-fingerprint.md#9
+#[test]
+fn rcp_3_4a_fingerprints_of_different_algorithms_are_neither_equal_nor_different() {
+    let same_result = |second: &str| {
+        let harness = two(|kept| kept.fingerprint = second.to_owned());
+        let answer = compare(&harness, &identity(), FIRST, SECOND).unwrap();
+        assert_eq!(answer["differences"], json!([]), "{second}");
+        answer["same_result"].clone()
+    };
+    assert_eq!(same_result("acc-fp1:one"), Value::Null);
+    assert_eq!(same_result("acc-fp2:one"), true);
+    assert_eq!(same_result("acc-fp2:two"), false);
+}
+
+#[test]
+fn rcp_3_4a_two_receipts_of_an_earlier_version_are_still_compared() {
+    let harness = Harness::new();
+    for (request_id, seq) in [(FIRST, 7), (SECOND, 9)] {
+        let mut kept = Kept::new(request_id, seq);
+        kept.fingerprint = "acc-fp1:one".to_owned();
+        harness.keep(&kept);
+    }
+    let answer = compare(&harness, &identity(), FIRST, SECOND).unwrap();
+    assert_eq!(answer["same_result"], true);
 }
 
 #[test]

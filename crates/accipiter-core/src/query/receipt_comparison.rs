@@ -105,17 +105,22 @@ fn is_of(compared: &Compared, owner: &ReceiptOwner) -> bool {
     compared.detail.request.owner() == Some((owner.issuer_id.as_str(), owner.subject.as_str()))
 }
 
-/// Whether the two `result.fingerprint` are equal.
-fn same_result(first: &Compared, second: &Compared) -> bool {
-    let fingerprint = |compared: &Compared| {
-        compared
-            .detail
-            .payload
-            .get("result")
-            .and_then(|result| result.get("fingerprint"))
-            .cloned()
-    };
-    fingerprint(first) == fingerprint(second)
+/// Whether the two `result.fingerprint` are equal, or `None` when they are of different
+/// algorithms, and so neither equal nor different (RCP-3.4a).
+fn same_result(first: &Compared, second: &Compared) -> Option<bool> {
+    let (first, second) = (fingerprint(first), fingerprint(second));
+    (algorithm(first) == algorithm(second)).then(|| first == second)
+}
+
+/// The `result.fingerprint` of the receipt of `compared`.
+fn fingerprint(compared: &Compared) -> Option<&str> {
+    let result = compared.detail.payload.get("result")?;
+    result.get("fingerprint")?.as_str()
+}
+
+/// The name of the algorithm of `fingerprint`, which its prefix states (RCP-3.4a).
+fn algorithm(fingerprint: Option<&str>) -> Option<&str> {
+    fingerprint?.split_once(':').map(|(name, _)| name)
 }
 
 /// `differences`, in the order of RCP-6.7a.
